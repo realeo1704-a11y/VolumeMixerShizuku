@@ -8,13 +8,13 @@
 ![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white)
 ![Shizuku 13.1.5](https://img.shields.io/badge/Shizuku-13.1.5-8A2BE2)
 
-**Versione:** `0.1.0` · **Stato:** alpha · **Package:** `io.github.realeo1704.volumemixershizuku`
+**Versione:** `0.2.0` · **Stato:** alpha · **Package:** `io.github.realeo1704.volumemixershizuku`
 
 ---
 
 ## Screenshot
 
-| Mixer (IT) | Muto | Routing (sola lettura) | Info e diagnostica |
+| Mixer (IT) | Muto | Scelta uscita | Info e diagnostica |
 | --- | --- | --- | --- |
 | ![Mixer](docs/screenshot-main-it.png) | ![Muto](docs/screenshot-muted.png) | ![Routing](docs/screenshot-routing-it.png) | ![Info](docs/screenshot-about-it.png) |
 
@@ -37,20 +37,29 @@ con i privilegi della shell Android.
 | Volume indipendente per UID/app | ✅ |
 | Mute/ripristino rapido | ✅ |
 | Persistenza del volume tra riavvii | ✅ |
-| Uscita audio corrente mostrata per app | ✅ (sola lettura) |
-| Routing per-app verso speaker/Bluetooth/USB | ❌ non disponibile su AOSP stock |
+| Uscita audio corrente mostrata per app | ✅ |
+| Routing per-app verso speaker/Bluetooth/USB/BLE | 🧪 sperimentale (da 0.2.0) |
+| Riproduzione simultanea di più app (focus audio) | 🧪 sperimentale (da 0.2.0) |
 
-> **Nota importante:** il routing audio per singola app **non** è implementato, perché
-> Android non offre un’API stabile per farlo. L’uscita mostrata è informativa e la UI
-> non finge di poterla cambiare. Vedi [Limiti del routing](#limiti-del-routing).
+> **Nota:** dalla 0.2.0 ogni app può essere agganciata a un’uscita diversa — per esempio
+> Spotify nel Bluetooth e YouTube Music nello speaker del telefono. Funziona con le API
+> privilegiate di AOSP tramite Shizuku, è marcata **sperimentale** nella UI e ha limiti
+> precisi descritti in [Routing per-app (sperimentale)](#routing-per-app-sperimentale).
 
 ---
 
-## Verifica della build 0.1.0
+## Verifica della build 0.2.0
 
 - Compilazione debug/release e Android Lint completate senza errori con JDK 17 e SDK 35.
 - Test unitari JVM sull’aggregazione delle sessioni per UID (`./gradlew :app:testDebugUnitTest`).
-- Test unitari JVM sull’aggregazione delle sessioni per UID (`./gradlew :app:testDebugUnitTest`).
+- Routing verificato sull’emulatore AOSP Android 14 (API 34) con Shizuku avviato via ADB:
+  `Routing policy registered with 1 mixes`, `Route uid=10197 -> Speaker (2/)`,
+  `Policy status after affinity: 2`, stato `PENDING_MEDIA` con l’avviso di riavviare la
+  riproduzione, e rilascio pulito con **Sgancia**.
+- Interruttore «Riproduci due app insieme» verificato: `Focus policy registered` alla
+  attivazione e deregistrazione allo spegnimento.
+- **Non verificato**: instradamento su un’uscita Bluetooth fisica (l’emulatore non espone
+  cuffie/speaker BT) e il comportamento su telefoni con build OEM modificate.
 - Test end-to-end su emulatore AOSP Android 14 (API 34) con Shizuku 13.6 avviato via ADB:
   binding del `UserService`, comparsa della sessione `USAGE_MEDIA`, modifica del volume
   verificata nel gain del mixer di AudioFlinger e riapplicazione del valore dopo la
@@ -184,24 +193,50 @@ delle app vengono risolti localmente solo per la UI.
 
 ---
 
-## Limiti del routing
+## Routing per-app (sperimentale)
 
-Su Android 14 (e sulle versioni precedenti) `IAudioService` non espone un metodo stabile
-per associare **un client/app** a un device di uscita diverso. La routing policy lavora per
-**strategy/attributi/prodotto**, non per UID. Esistono hook nascosti legati alla strategia
-(ad esempio `setPreferredDevicesForStrategy`), ma:
+Tocca il **chip dell’uscita** nella card dell’app: si apre una schermata con tutte le uscite
+del dispositivo (speaker, cuffie cablate, Bluetooth A2DP/LE, USB, HDMI) e con **Uscita di
+sistema** per tornare alla situazione normale.
 
-- non sono per-app;
-- cambiano tra versioni e OEM;
-- richiedono permessi/implementazioni che la shell non ha su build stock;
-- non garantiscono che una singola app venga spostata senza influenzare le altre.
+Come funziona, in sintesi (dettagli in [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)):
 
-Per un routing realmente per-app servirebbe una AudioPolicy personalizzata, un helper
-nativo o un’estensione del vendor (approcci usati da progetti come SplitAudio). Per questo
-la UI mostra solo il device corrente e una spiegazione, senza un selettore finto.
+1. Il servizio shell crea una `AudioPolicy` dinamica con una mix `MIX_TYPE_PLAYERS` per ogni
+   uscita, limitata a `USAGE_MEDIA`/`USAGE_GAME`.
+2. `AudioPolicy.setUidDeviceAffinity(uid, [device])` aggancia quella app a quella mix,
+   escludendola dalle altre.
+3. Una `AudioTrack` silenziosa con `setPreferredDevice()` tiene attiva la mix, altrimenti
+   AudioPolicyService la libera quando nessun player la usa.
+
+### Limiti che restano
+
+- **La traccia già in corso non si sposta.** Android instrada un player quando viene creato:
+  la UI mostra «metti in pausa e riproduci di nuovo» perché è esattamente ciò che serve.
+  Il chip diventa via via `Agganciata`/`In attesa` finché l’app crea il nuovo player.
+- **Serve un’uscita realmente presente.** Le cuffie Bluetooth compaiono nella lista solo se
+  sono collegate e scelte come uscita attiva; se cambi dispositivo, premi **Sgancia** e
+  riapplica.
+- **Mix di re-rendering.** Funziona con il playback stereo standard; app con effetti
+  spaziali/offload possono suonare diverse o non spostarsi.
+- **Non è un routing hardware.** Non crea sink virtuali: sposta l’app su un’uscita che esiste
+  già. Per un vero routing per-app con metering non basta lo UID 2000.
+- **Sperimentale.** Su build OEM con `AudioService`/`AudioPolicyService` modificate la
+  chiamata può essere rifiutata: in quel caso la card mostra `Non supportata` e la
+  diagnostica (Info → copia) riporta l’errore.
+
+### Riproduci due app insieme
+
+Android dà il focus audio a una sola app: quando Spotify parte, YouTube Music si mette in
+pausa. L’interruttore **Riproduci due app insieme** registra il servizio come *audio focus
+policy* esterna e concede ogni richiesta di focus (`AudioPolicy.setFocusRequestResult`),
+così i due player restano attivi contemporaneamente — ed è il presupposto per mandarne uno
+nelle cuffie e l’altro nello speaker.
+
+È **globale**: mentre è attivo riguarda tutte le app del dispositivo, quindi anche due
+app che normalmente si darebbero il turno suoneranno insieme. Se non ti serve più,
+spegni l’interruttore.
 
 ---
-
 ## Struttura del progetto
 
 ```text
@@ -254,6 +289,10 @@ app/
   — `getActivePlaybackConfigurations()`.
 - [AOSP Shell manifest](https://cs.android.com/android/platform/superproject/+/android-14.0.0_r1:frameworks/base/packages/Shell/AndroidManifest.xml)
   — permessi audio dello UID 2000.
+- [AOSP `AudioPolicy`](https://cs.android.com/android/platform/superproject/+/android-14.0.0_r1:frameworks/base/media/java/android/media/audiopolicy/AudioPolicy.java)
+— `Builder.addMix`, `setUidDeviceAffinity`, `setIsAudioFocusPolicy`.
+- [AOSP `AudioMixingRule`](https://cs.android.com/android/platform/superproject/+/android-14.0.0_r1:frameworks/base/media/java/android/media/audiopolicy/AudioMixingRule.java)
+— regole per UID/attributi/device.
 - Ispirazione e verifica dell’approccio: [yume-chan/VolumeManager](https://github.com/yume-chan/VolumeManager).
 
 ---

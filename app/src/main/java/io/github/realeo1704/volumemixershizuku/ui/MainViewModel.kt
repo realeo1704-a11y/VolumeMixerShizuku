@@ -10,6 +10,8 @@ import androidx.lifecycle.viewModelScope
 import io.github.realeo1704.volumemixershizuku.AppContainer
 import io.github.realeo1704.volumemixershizuku.data.AudioMixerRepository
 import io.github.realeo1704.volumemixershizuku.data.VolumePreferences
+import io.github.realeo1704.volumemixershizuku.data.model.AudioOutputInfo
+import io.github.realeo1704.volumemixershizuku.data.model.RouteStatusInfo
 import io.github.realeo1704.volumemixershizuku.shizuku.ShizukuStatus
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -27,6 +29,8 @@ class MainViewModel(
     private val repository: AudioMixerRepository,
     private val volumePreferences: VolumePreferences,
     private val packageManager: PackageManager,
+    private val packageName: String,
+    private val ownUid: Int,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(MainUiState())
@@ -34,6 +38,7 @@ class MainViewModel(
 
     private val volumes = volumePreferences.loadAll().toMutableMap()
     private val lastNonZeroVolume = volumes.filterValues { it > 0f }.toMutableMap()
+    private val routes = HashMap<Int, RouteStatusInfo>()
     private val metadataCache = mutableMapOf<String, AppMetadata>()
     private val pendingVolumeJobs = mutableMapOf<Int, Job>()
     private val refreshMutex = Mutex()
@@ -67,6 +72,7 @@ class MainViewModel(
                             isInitialLoading = false,
                             isRefreshing = false,
                             hasLoadedSessions = false,
+                            simultaneousPlayback = false,
                         )
                     }
                 }
@@ -121,10 +127,17 @@ class MainViewModel(
             volumePreferences.set(uid, clamped)
             runCatching { repository.setUidVolume(uid, clamped) }
                 .onFailure { throwable ->
-                    _uiState.update {
-                        it.copy(errorMessage = throwable.userMessage())
+                    _uiState.update { it.copy(errorMessage = throwable.userMessage()) }
+                }
+            // The pinning track follows the per-app volume even when the app is silent.
+            routes[uid]?.let { route ->
+                val target = _uiState.value.outputs.firstOrNull { it.type == route.targetDeviceType }
+                if (target != null) {
+                    runCatching {
+                        repository.setUidRoute(uid, target.type, targetAddress(target), clamped)
                     }
                 }
+            }
         }
         pendingVolumeJobs[uid] = job
         job.invokeOnCompletion {
@@ -142,9 +155,68 @@ class MainViewModel(
         }
     }
 
+    /**
+     * Pins an app to an output. The service applies it immediately: the silent track it
+     * starts makes the device mix exist now, and a player the app opens afterwards lands
+     * on that mix. A player the app already had keeps sounding on its original output
+     * until the user pauses and plays again.
+     */
+    fun applyRoute(uid: Int, outputType: Int) {
+        val target = _uiState.value.outputs.firstOrNull { it.type == outputType } ?: return
+        launchRoute(uid, target)
+    }
+
+    fun clearRoute(uid: Int) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(routingBusyUid = uid) }
+            runCatching { repository.clearUidRoute(uid) }
+                .onSuccess { routes.remove(uid) }
+                .onFailure { throwable ->
+                    _uiState.update { it.copy(errorMessage = throwable.userMessage()) }
+                }
+            _uiState.update { it.copy(routingBusyUid = null) }
+            reloadSessions(manual = false)
+        }
+    }
+
+    fun setSimultaneousPlayback(enabled: Boolean) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(simultaneousBusy = true) }
+            val result = runCatching { repository.setSimultaneousPlayback(enabled) }.getOrNull()
+            val actual = runCatching { repository.isSimultaneousPlaybackEnabled() }.getOrDefault(enabled)
+            _uiState.update {
+                it.copy(
+                    simultaneousPlayback = actual,
+                    simultaneousPlaybackMessage = result,
+                    simultaneousBusy = false,
+                )
+            }
+        }
+    }
+
+    fun dismissSimultaneousMessage() {
+        _uiState.update { it.copy(simultaneousPlaybackMessage = null) }
+    }
+
     fun dismissError() {
         _uiState.update { it.copy(errorMessage = null) }
     }
+
+    private fun launchRoute(uid: Int, target: AudioOutputInfo) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(routingBusyUid = uid) }
+            val result = repository.setUidRoute(uid, target.type, targetAddress(target), volumes[uid] ?: 1f)
+            if (result != null) {
+                routes[uid] = result
+            } else {
+                _uiState.update { it.copy(errorMessage = "Routing request failed") }
+            }
+            _uiState.update { it.copy(routingBusyUid = null) }
+            reloadSessions(manual = false)
+        }
+    }
+
+    private fun targetAddress(output: AudioOutputInfo): String = output.address
 
     private fun ensurePolling() {
         if (!screenActive || pollingJob?.isActive == true) return
@@ -177,7 +249,10 @@ class MainViewModel(
         if (repository.status.value !is ShizukuStatus.Connected) return
         val outputs = runCatching { repository.loadOutputs() }.getOrDefault(emptyList())
         val diagnostics = runCatching { repository.diagnostics() }.getOrDefault("")
-        _uiState.update { it.copy(outputs = outputs, diagnostics = diagnostics) }
+        val simultaneous = runCatching { repository.isSimultaneousPlaybackEnabled() }.getOrDefault(false)
+        _uiState.update {
+            it.copy(outputs = outputs, diagnostics = diagnostics, simultaneousPlayback = simultaneous)
+        }
     }
 
     private suspend fun reloadSessions(manual: Boolean) {
@@ -190,9 +265,18 @@ class MainViewModel(
         if (manual) _uiState.update { it.copy(isRefreshing = true) }
         try {
             val sessions = repository.loadSessions()
+            val statuses = repository.loadRouteStatus()
+            statuses.filter { it.uid > 0 }.forEach { routes[it.uid] = it }
             val outputs = _uiState.value.outputs
             val apps = withContext(Dispatchers.IO) {
-                enrichWithUiData(mapSessionsToApps(sessions, outputs))
+                enrichWithUiData(
+                    mapSessionsToApps(
+                        sessions = sessions,
+                        outputs = outputs,
+                        routes = routes.values.toList(),
+                        skippedUids = setOf(0, ownUid),
+                    ),
+                )
             }
             _uiState.update {
                 it.copy(
@@ -216,17 +300,28 @@ class MainViewModel(
         }
     }
 
-    private fun enrichWithUiData(apps: List<AppAudioUi>): List<AppAudioUi> = apps.map { app ->
-        val metadata = resolveMetadata(app.packageName)
-        app.copy(
-            label = if (app.packageName.startsWith("uid:")) app.label else metadata.label,
+    private fun enrichWithUiData(entries: List<MixerEntry>): List<AppAudioUi> = entries.map { entry ->
+        val metadata = resolveMetadata(entry.packageName)
+        AppAudioUi(
+            uid = entry.uid,
+            packageName = entry.packageName,
+            label = metadata.label,
             icon = metadata.icon,
-            volume = volumes[app.uid] ?: 1f,
+            isPlaying = entry.isPlaying,
+            sessionCount = entry.sessionCount,
+            outputName = entry.outputName,
+            outputType = entry.outputType,
+            volume = volumes[entry.uid] ?: 1f,
+            volumeControllable = entry.volumeControllable,
+            route = entry.route,
         )
     }
+
     private fun resolveMetadata(packageName: String): AppMetadata {
         metadataCache[packageName]?.let { return it }
-        if (packageName.startsWith("uid:")) return AppMetadata(packageName, null)
+        if (packageName.startsWith("uid:")) {
+            return AppMetadata(packageName.removePrefix("uid:").toIntOrNull()?.let { "UID $it" } ?: packageName, null)
+        }
 
         val metadata = try {
             val info = packageManager.getApplicationInfo(packageName, 0)
@@ -266,6 +361,10 @@ class MainViewModel(
                     repository = container.repository,
                     volumePreferences = container.volumePreferences,
                     packageManager = container.packageManager,
+                    packageName = container.packageName,
+                    ownUid = runCatching {
+                        container.packageManager.getApplicationInfo(container.packageName, 0).uid
+                    }.getOrDefault(0),
                 ) as T
             }
             throw IllegalArgumentException("Unknown ViewModel: ${modelClass.name}")

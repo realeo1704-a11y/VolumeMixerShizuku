@@ -15,8 +15,8 @@ android {
         applicationId = "io.github.realeo1704.volumemixershizuku"
         minSdk = 29
         targetSdk = 35
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 3
+        versionName = "0.2.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -82,6 +82,11 @@ dependencies {
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
     implementation("org.lsposed.hiddenapibypass:hiddenapibypass:6.1")
+
+    // Hidden / @SystemApi platform classes used by the shell-UID user service
+    // (AudioPolicy, AudioDeviceAttributes, AudioFocusInfo, ...). They are absent from
+    // the public android.jar and only resolve at runtime inside the Shizuku process.
+    compileOnly(files("libs/framework-hidden.jar"))
 
     testImplementation("junit:junit:4.13.2")
 }

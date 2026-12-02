@@ -2,6 +2,7 @@ package io.github.realeo1704.volumemixershizuku.ui
 
 import io.github.realeo1704.volumemixershizuku.data.model.AudioOutputInfo
 import io.github.realeo1704.volumemixershizuku.data.model.AudioSessionInfo
+import io.github.realeo1704.volumemixershizuku.data.model.RouteStatusInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -42,9 +43,53 @@ class SessionMappingTest {
         val apps = mapSessionsToApps(sessions, emptyList())
 
         assertEquals(1, apps.size)
-        assertEquals("UID 10500", apps[0].label)
+        assertEquals("uid:10500", apps[0].packageName)
         assertEquals("", apps[0].outputName)
     }
+
+    @Test
+    fun `pinned app is listed first and keeps its route`() {
+        val sessions = listOf(
+            session(uid = 10_300, sessionId = 5, playerId = 15, isPlaying = true, deviceId = 2),
+        )
+        val outputs = listOf(AudioOutputInfo(id = 2, type = 2, name = "Speaker"))
+        val route = route(uid = 10_400, packageName = "com.example.pinned", target = "Bluetooth")
+
+        val apps = mapSessionsToApps(sessions, outputs, listOf(route))
+
+        assertEquals(2, apps.size)
+        assertEquals("com.example.pinned", apps[0].packageName)
+        assertTrue(apps[0].route != null)
+        assertFalse(apps[0].volumeControllable)
+        assertEquals("Speaker", apps[1].outputName)
+        assertEquals(null, apps[1].route)
+    }
+
+    @Test
+    fun `skipped uids never become mixer rows`() {
+        val sessions = listOf(
+            session(uid = 2000, sessionId = 6, playerId = 16),
+            session(uid = 10_600, sessionId = 7, playerId = 17),
+        )
+
+        val apps = mapSessionsToApps(sessions, emptyList(), skippedUids = setOf(0, 2000))
+
+        assertEquals(1, apps.size)
+        assertEquals(10_600, apps[0].uid)
+    }
+
+    private fun route(uid: Int, packageName: String, target: String) = RouteStatusInfo(
+        uid = uid,
+        packageName = packageName,
+        label = packageName,
+        state = RouteStatusInfo.STATE_PENDING_MEDIA,
+        currentDeviceType = 2,
+        currentDeviceName = "Speaker",
+        targetDeviceType = 8,
+        targetDeviceName = target,
+        needsRestart = true,
+        note = "",
+    )
 
     private fun session(
         uid: Int,

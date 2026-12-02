@@ -18,6 +18,7 @@ class VolumeMixerApplication : Application() {
 
 class AppContainer(context: Context) {
     val packageManager = context.applicationContext.packageManager
+    val packageName: String = context.applicationContext.packageName
     val volumePreferences = VolumePreferences(context)
     val shizukuController = ShizukuController(context)
     val repository = AudioMixerRepository(shizukuController)

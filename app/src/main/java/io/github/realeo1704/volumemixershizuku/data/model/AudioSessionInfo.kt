@@ -3,12 +3,7 @@ package io.github.realeo1704.volumemixershizuku.data.model
 import android.os.Parcelable
 import kotlinx.parcelize.Parcelize
 
-/**
- * One AudioPlaybackConfiguration as seen by the shell-UID service.
- *
- * The partial volume is deliberately not read back from the platform: Android exposes
- * a write-only player proxy. The service keeps the value it applied per UID.
- */
+/** One AudioPlaybackConfiguration as seen by the shell-UID service. */
 @Parcelize
 data class AudioSessionInfo(
     val uid: Int,
@@ -20,4 +15,6 @@ data class AudioSessionInfo(
     val deviceName: String,
     val isPlaying: Boolean,
     val volumeControllable: Boolean,
+    /** True for the silent route tracks owned by the shell service itself. */
+    val isOwnProcess: Boolean = false,
 ) : Parcelable

@@ -55,13 +55,30 @@
 
     <string name="footer_title">Built on Shizuku</string>
     <string name="footer_body">Per-app volume is applied through the privileged audio player proxy. The list refreshes automatically while this screen is visible.</string>
-    <string name="footer_limitations">Routing limitations</string>
+    <string name="footer_limitations">Per-app routing</string>
 
-    <string name="routing_title">Per-app audio routing</string>
-    <string name="routing_body">Standard AOSP does not expose a stable API to move one app’s playback to a different output. Android’s audio policy routes by product strategy/attributes, not by UID, and the hidden per-client routing hooks are not available to shell UID 2000 on stock builds.</string>
-        <string name="routing_outputs">Detected outputs</string>
+    <string name="routing_title">Per-app audio routing — experimental</string>
+    <string name="routing_body">Every output device is served by its own dynamic audio mix, and an app can be pinned to one of them with the hidden AudioPolicy.setUidDeviceAffinity() call. Shell UID 2000 has MODIFY_AUDIO_ROUTING, so this works without root.</string>
+    <string name="routing_outputs">Detected outputs</string>
     <string name="routing_no_outputs">No output devices reported.</string>
-    <string name="routing_note">The current output is shown for each app. True per-app routing would require a custom AudioPolicy or a vendor extension.</string>
+    <string name="routing_note">A track that is already playing does not move. Pick the output, then stop and restart playback in the app.</string>
+
+    <string name="route_pick_title">Output for %1$s</string>
+    <string name="route_pick_body">Pin this app to one output. Other apps keep using the system output.</string>
+    <string name="route_follow_system">System output</string>
+    <string name="route_applying">Applying…</string>
+    <string name="route_pick_note">Android only re-routes a player when it is created, so pause the app, apply the route, then press play again. Works best on stereo media playback.</string>
+    <string name="route_state_active">Pinned to %1$s</string>
+    <string name="route_state_pending">Pinned to %1$s — pause and play again to move the current track</string>
+    <string name="route_state_failed">Route failed: %1$s</string>
+    <string name="back">Back</string>
+    <string name="close">Close</string>
+    <string name="route_clear">Unpin</string>
+
+    <string name="simultaneous_title">Play two apps at once</string>
+    <string name="simultaneous_on">Focus policy active</string>
+    <string name="simultaneous_off">Normal focus handling</string>
+    <string name="simultaneous_body">Android normally pauses one player when another starts. With this switch, Volume Mixer answers every audio-focus request itself and grants all of them, so two media apps can play together — for example Spotify in your headphones and YouTube Music on a speaker. It is experimental and affects every app on the device while it is on.</string>
 
     <string name="about_title">About Volume Mixer</string>
     <string name="about_version">Version %1$s</string>

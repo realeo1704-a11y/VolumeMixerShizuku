@@ -55,13 +55,30 @@
 
     <string name="footer_title">Basato su Shizuku</string>
     <string name="footer_body">Il volume per-app viene applicato tramite il player proxy privilegiato. La lista si aggiorna automaticamente mentre questa schermata è visibile.</string>
-    <string name="footer_limitations">Limiti del routing</string>
+    <string name="footer_limitations">Routing per app</string>
 
-    <string name="routing_title">Routing audio per app</string>
-    <string name="routing_body">AOSP non espone un’API stabile per spostare la riproduzione di una singola app su un’uscita diversa. La policy audio di Android instrada per strategia/prodotto e attributi, non per UID, e gli hook nascosti per-client non sono disponibili allo UID shell 2000 sulle build stock.</string>
-        <string name="routing_outputs">Uscite rilevate</string>
+    <string name="routing_title">Routing audio per app — sperimentale</string>
+    <string name="routing_body">Ogni uscita è servita da un mix audio dinamico dedicato, e un’app può essere agganciata a una di esse tramite la chiamata nascosta AudioPolicy.setUidDeviceAffinity(). Lo UID shell 2000 ha MODIFY_AUDIO_ROUTING, quindi funziona senza root.</string>
+    <string name="routing_outputs">Uscite rilevate</string>
     <string name="routing_no_outputs">Nessun dispositivo di uscita segnalato.</string>
-    <string name="routing_note">L’uscita corrente è mostrata per ogni app. Un vero routing per-app richiederebbe una AudioPolicy personalizzata o un’estensione del produttore.</string>
+    <string name="routing_note">Una traccia già in riproduzione non si sposta: scegli l’uscita, poi ferma e riavvia la riproduzione nell’app.</string>
+
+    <string name="route_pick_title">Uscita per %1$s</string>
+    <string name="route_pick_body">Aggancia questa app a un’uscita. Le altre app continuano a usare l’uscita di sistema.</string>
+    <string name="route_follow_system">Uscita di sistema</string>
+    <string name="route_applying">Applicazione…</string>
+    <string name="route_pick_note">Android instrada un player solo quando viene creato: metti in pausa l’app, applica il routing, poi premi di nuovo play. Funziona meglio con la riproduzione multimediale stereo.</string>
+    <string name="route_state_active">Agganciata a %1$s</string>
+    <string name="route_state_pending">Agganciata a %1$s — metti in pausa e riproduci di nuovo per spostare la traccia attuale</string>
+    <string name="route_state_failed">Routing non riuscito: %1$s</string>
+    <string name="back">Indietro</string>
+    <string name="close">Chiudi</string>
+    <string name="route_clear">Sgancia</string>
+
+    <string name="simultaneous_title">Riproduci due app insieme</string>
+    <string name="simultaneous_on">Focus policy attiva</string>
+    <string name="simultaneous_off">Gestione focus normale</string>
+    <string name="simultaneous_body">Normalmente Android mette in pausa un player quando ne parte un altro. Con questo interruttore Volume Mixer risponde da sé a ogni richiesta di focus audio e le concede tutte, così due app possono suonare insieme — per esempio Spotify nelle cuffie e YouTube Music sullo speaker. È sperimentale e, mentre è attivo, riguarda tutte le app del dispositivo.</string>
 
     <string name="about_title">Informazioni su Volume Mixer</string>
     <string name="about_version">Versione %1$s</string>

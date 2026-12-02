@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.ServiceConnection
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Binder
 import android.os.IBinder
 import android.util.Log
 import io.github.realeo1704.volumemixershizuku.BuildConfig
@@ -46,6 +47,11 @@ class ShizukuController(private val context: Context) {
     private var binding = false
     private var bindTimeoutJob: Job? = null
 
+    /** Local binder handed to the shell service so it can exit when this process dies. */
+    private val clientToken = Binder()
+
+    /** Local binder handed to the shell service so it can exit when this process dies. */
+
     private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
         if (_service.value == null && !binding) refresh()
     }
@@ -84,6 +90,8 @@ class ShizukuController(private val context: Context) {
                     )
                     return
                 }
+        runCatching { binderService.attachClient(clientToken) }
+            .onFailure { Log.w(TAG, "attachClient failed", it) }
             _service.value = binderService
             val uid = runCatching { Shizuku.getUid() }.getOrDefault(-1)
             val version = runCatching { Shizuku.getVersion() }.getOrDefault(-1)

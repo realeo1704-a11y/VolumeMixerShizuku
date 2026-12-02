@@ -2,6 +2,7 @@ package io.github.realeo1704.volumemixershizuku.data
 
 import io.github.realeo1704.volumemixershizuku.data.model.AudioOutputInfo
 import io.github.realeo1704.volumemixershizuku.data.model.AudioSessionInfo
+import io.github.realeo1704.volumemixershizuku.data.model.RouteStatusInfo
 import io.github.realeo1704.volumemixershizuku.IAudioMixerService
 import io.github.realeo1704.volumemixershizuku.shizuku.ShizukuController
 import io.github.realeo1704.volumemixershizuku.shizuku.ShizukuStatus
@@ -29,6 +30,33 @@ class AudioMixerRepository(private val controller: ShizukuController) {
 
     suspend fun setUidVolume(uid: Int, volume: Float) = withContext(Dispatchers.IO) {
         service.value?.setUidVolume(uid, volume.coerceIn(0f, 1f))
+    }
+
+    suspend fun setUidRoute(
+        uid: Int,
+        deviceType: Int,
+        deviceAddress: String,
+        volume: Float,
+    ): RouteStatusInfo? = withContext(Dispatchers.IO) {
+        runCatching {
+            service.value?.setUidRoute(uid, deviceType, deviceAddress, volume.coerceIn(0f, 1f))
+        }.getOrNull()
+    }
+
+    suspend fun clearUidRoute(uid: Int): RouteStatusInfo? = withContext(Dispatchers.IO) {
+        runCatching { service.value?.clearUidRoute(uid) }.getOrNull()
+    }
+
+    suspend fun loadRouteStatus(): List<RouteStatusInfo> = withContext(Dispatchers.IO) {
+        runCatching { service.value?.routeStatus }.getOrNull().orEmpty()
+    }
+
+    suspend fun setSimultaneousPlayback(enabled: Boolean): String? = withContext(Dispatchers.IO) {
+        runCatching { service.value?.setSimultaneousPlayback(enabled) }.getOrNull()
+    }
+
+    suspend fun isSimultaneousPlaybackEnabled(): Boolean = withContext(Dispatchers.IO) {
+        runCatching { service.value?.simultaneousPlayback }.getOrNull() ?: false
     }
 
     suspend fun diagnostics(): String = withContext(Dispatchers.IO) {

@@ -155,27 +155,76 @@ I volumi sono indicizzati per UID Android. Un UID può cambiare in caso di reins
 dell’app, quindi le preferenze vecchie possono diventare orfane: non causano errori,
 vengono semplicemente riapplicate solo se lo UID ricompare.
 
-## 5. Routing per-app: cosa manca
+## 5. Routing per-app
 
-La richiesta “scegli l’uscita per ogni app” è stata analizzata su AOSP 14. Il quadro:
+La prima analisi di AOSP 14 (tenuta per memoria) diceva: IAudioService non ha un
+setOutputDeviceForUid stabile, il routing è per strategy/attributi, e MODIFY_AUDIO_ROUTING
+da solo non basta. È vero, ma esiste un'eccezione: **AudioPolicy dinamica con affinity per UID**.
 
-- `IAudioService` espone routing per **strategy** (`setPreferredDevicesForStrategy`) e
-  policy di prodotto, non un `setOutputDeviceForUid`.
-- `AudioPolicy` decide in base ad attributi/uso/prodotto; non esiste un mapping stabile
-  “UID → device” modificabile da shell.
-- Il permesso `MODIFY_AUDIO_ROUTING` consente operazioni privilegiate, ma non crea
-  un’API per-client.
-- Gli hook per-client presenti in alcune build non fanno parte dell’interfaccia stabile e
-  cambiano con le release/OEM.
+### 5.1 Meccanismo
 
-Una soluzione reale richiederebbe di sostituire o estendere la policy audio (helper nativo,
-AudioPolicy custom, modifica di sistema). È fuori dallo scope di un’app Shizuku-only e
-non sarebbe portabile. La UI mostra quindi:
+```kotlin
+AudioPolicy.Builder(context)
+    .addMix(AudioMix(rule(USAGE_MEDIA, USAGE_GAME), AudioMix.ROUTE_FLAG_RENDER, format,
+                     AudioMix.MIX_TYPE_PLAYERS, attrs, device /* AudioDeviceAttributes */))
+    .setLooper(looper)
+    .build()                       // registra la policy: POLICY_STATUS_REGISTERED == 2
+policy.setUidDeviceAffinity(uid, listOf(deviceInfo))   // MODIFY_AUDIO_ROUTING
+```
 
-- il device corrente ricavato dalla sessione;
-- l’elenco dei device di uscita disponibili;
-- una spiegazione del limite, senza controlli finti.
+setUidDeviceAffinity non "sposta" un player: aggiunge un EXCLUDE_UID ai mix degli altri
+device e un mix dedicato verso quello scelto. Il client viene instradato al **prossimo**
+player che crea, perché AudioPolicyService valuta le mix alla start() di ogni AudioTrack.
 
+### 5.2 Perché serve una AudioTrack muta
+
+Un AudioMix esiste solo finché qualche player è instradato dentro di esso: se nessun player
+lo usa, AudioPolicyService lo rimuove e l'affinity diventa inerte. Il servizio crea quindi
+una AudioTrack PCM 16 bit 48 kHz, volume 0, con setPreferredDevice(device) e la tiene in
+play() (UidRouteApplier). La traccia muta è ciò che rende il routing prospettico e stabile.
+
+### 5.3 Selezione del device
+
+I mix vanno creati solo per **sink che possono ospitarne uno**. AudioDeviceInfo.isSink
+non è affidabile da shell (in emulatore TYPE_USB_DEVICE risultava isSink == false e,
+quando veniva comunque elencato, l'aggancio falliva con "Device 18 is not available").
+isRoutableSink() filtra con !isSource e scarta TYPE_REMOTE_SUBMIX e TYPE_TELEPHONY:
+la stessa lista alimenta la schermata di scelta, quindi la UI non propone più uscite che
+non possono essere instradate.
+
+### 5.4 Ciclo di vita e sicurezza
+
+- L'app passa al servizio un IBinder token (attachClient): linkToDeath chiude il servizio
+  quando l'app termina, rilasciando appliers, mix e affinity prima di halt(0). Senza questo
+  restavano processi :audio_mixer orfani con policy registrate.
+- setUidRoute rifiuta Process.myUid(): il servizio shell non instrada se stesso (le sue
+  tracce mute finirebbero in un'altra uscita e la renderebbero smorzata).
+- getSessions marca isOwnProcess e la UI esclude quella riga dal mixer.
+
+### 5.5 Focus audio esterno (riproduzione simultanea)
+
+```kotlin
+AudioPolicy.Builder(context)
+    .setIsAudioFocusPolicy(true)
+    .setAudioPolicyFocusListener(listener)   // onAudioFocusRequest(AudioFocusInfo, int)
+    .build()
+audioManager.registerAudioPolicy(policy)
+// per ogni richiesta:
+policy.setFocusRequestResult(focusInfo, AudioManager.AUDIOFOCUS_REQUEST_GRANTED, null)
+```
+
+Mediaserver non gestisce più il focus da sé: le richieste arrivano alla policy, che le
+concede tutte. È globale sul dispositivo finché la policy è registrata, e per questo è un
+interruttore esplicito marcato sperimentale.
+
+### 5.6 Limiti reali
+
+- Un player già attivo non si sposta: va in pausa e riavviato (la UI lo dice esplicitamente).
+- Mix di re-rendering: effetti spaziali/offload possono alterare la resa.
+- Uscite Bluetooth: disponibili solo quando sono collegate e attive come profilo; cambiando
+  device va fatto **Sgancia** + riaggancio.
+- Su build OEM che ignorano l'affinity, lo stato diventa UNSUPPORTED/FAILED con il note
+  dell'errore nella card; il servizio logga `Policy status after affinity: <n>`.
 ## 6. UI e ciclo di vita
 
 - Compose Material 3, edge-to-edge, tema chiaro/scuro e dynamic color su Android 12+.

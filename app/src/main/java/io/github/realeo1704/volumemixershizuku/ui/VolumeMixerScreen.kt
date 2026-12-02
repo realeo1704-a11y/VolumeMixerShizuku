@@ -50,6 +50,7 @@ import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SpeakerGroup
 import androidx.compose.material.icons.rounded.Speaker
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Tune
@@ -112,6 +113,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import io.github.realeo1704.volumemixershizuku.BuildConfig
 import io.github.realeo1704.volumemixershizuku.R
 import io.github.realeo1704.volumemixershizuku.data.model.AudioOutputInfo
+import io.github.realeo1704.volumemixershizuku.data.model.RouteStatusInfo
 import io.github.realeo1704.volumemixershizuku.shizuku.ShizukuStatus
 import io.github.realeo1704.volumemixershizuku.ui.theme.PlayingGreenDark
 import io.github.realeo1704.volumemixershizuku.ui.theme.PlayingGreenLight
@@ -130,6 +132,10 @@ fun VolumeMixerApp(viewModel: MainViewModel) {
         onVolumeChanged = viewModel::onVolumeChanged,
         onToggleMute = viewModel::toggleMute,
         onDismissError = viewModel::dismissError,
+        onRouteChosen = viewModel::applyRoute,
+        onClearRoute = viewModel::clearRoute,
+        onSetSimultaneousPlayback = viewModel::setSimultaneousPlayback,
+        onDismissSimultaneousMessage = viewModel::dismissSimultaneousMessage,
     )
 }
 
@@ -145,9 +151,14 @@ fun VolumeMixerScreen(
     onVolumeChanged: (Int, Float) -> Unit,
     onToggleMute: (Int) -> Unit,
     onDismissError: () -> Unit,
+    onRouteChosen: (Int, Int) -> Unit,
+    onClearRoute: (Int) -> Unit,
+    onSetSimultaneousPlayback: (Boolean) -> Unit,
+    onDismissSimultaneousMessage: () -> Unit,
 ) {
     var showRoutingSheet by rememberSaveable { mutableStateOf(false) }
     var showAboutDialog by rememberSaveable { mutableStateOf(false) }
+    var routeTargetUid by rememberSaveable { mutableStateOf<Int?>(null) }
     val darkTheme = isSystemInDarkTheme()
     val clipboard = LocalClipboardManager.current
     val context = LocalContext.current
@@ -285,6 +296,16 @@ fun VolumeMixerScreen(
                         )
                     }
 
+                    item(key = "simultaneous") {
+                        SimultaneousPlaybackCard(
+                            enabled = state.simultaneousPlayback,
+                            busy = state.simultaneousBusy,
+                            message = state.simultaneousPlaybackMessage,
+                            onToggle = onSetSimultaneousPlayback,
+                            onDismissMessage = onDismissSimultaneousMessage,
+                        )
+                    }
+
                     if (state.isInitialLoading && !state.hasLoadedSessions) {
                         item(key = "loading") { LoadingCard() }
                     } else if (state.apps.isEmpty() && state.hasLoadedSessions) {
@@ -295,10 +316,11 @@ fun VolumeMixerScreen(
                             key = { app -> app.uid },
                         ) { app ->
                             AppAudioCard(
-                                app = app,
-                                onVolumeChanged = { value -> onVolumeChanged(app.uid, value) },
-                                onToggleMute = { onToggleMute(app.uid) },
-                                onShowRouting = { showRoutingSheet = true },
+                            app = app,
+                            onVolumeChanged = { value -> onVolumeChanged(app.uid, value) },
+                            onToggleMute = { onToggleMute(app.uid) },
+                            onChooseOutput = { routeTargetUid = app.uid },
+                            onClearRoute = { onClearRoute(app.uid) },
                             )
                         }
                     }
@@ -308,6 +330,24 @@ fun VolumeMixerScreen(
                     FooterCard(onShowRouting = { showRoutingSheet = true })
                 }
             }
+        }
+
+        val pickerApp = state.apps.firstOrNull { it.uid == routeTargetUid }
+        if (pickerApp != null) {
+            RoutePickerContent(
+                app = pickerApp,
+                outputs = state.outputs,
+                busy = state.routingBusyUid == pickerApp.uid,
+                onPick = { output ->
+                    routeTargetUid = null
+                    if (output == null) {
+                        onClearRoute(pickerApp.uid)
+                    } else {
+                        onRouteChosen(pickerApp.uid, output.type)
+                    }
+                },
+                onBack = { routeTargetUid = null },
+            )
         }
     }
 
@@ -336,6 +376,7 @@ fun VolumeMixerScreen(
             },
         )
     }
+
 }
 
 @Composable
@@ -599,7 +640,8 @@ private fun AppAudioCard(
     app: AppAudioUi,
     onVolumeChanged: (Float) -> Unit,
     onToggleMute: () -> Unit,
-    onShowRouting: () -> Unit,
+    onChooseOutput: () -> Unit,
+    onClearRoute: () -> Unit,
 ) {
     val playingColor = if (isSystemInDarkTheme()) PlayingGreenDark else PlayingGreenLight
     val percent = (app.volume * 100f).roundToInt()
@@ -748,20 +790,19 @@ private fun AppAudioCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 AssistChip(
-                    onClick = onShowRouting,
+                    onClick = onChooseOutput,
                     label = {
-                        Text(
-                            text = app.outputName.ifBlank {
-                                stringResource(R.string.output_unknown)
-                            },
-                            style = MaterialTheme.typography.labelMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                            Text(
+                                text = app.route?.targetDeviceName?.takeIf { it.isNotBlank() }
+                                    ?: app.outputName.ifBlank { stringResource(R.string.output_unknown) },
+                                style = MaterialTheme.typography.labelMedium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                            )
                     },
                     leadingIcon = {
                         Icon(
-                            imageVector = outputIcon(app.outputType),
+                            imageVector = if (app.route != null) Icons.Rounded.SpeakerGroup else outputIcon(app.outputType),
                             contentDescription = null,
                             modifier = Modifier.size(16.dp),
                         )
@@ -769,15 +810,28 @@ private fun AppAudioCard(
                     shape = CircleShape,
                     border = BorderStroke(
                         1.dp,
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                        if (app.route != null) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
                     ),
                     colors = AssistChipDefaults.assistChipColors(
-                        containerColor = Color.Transparent,
+                        containerColor = if (app.route != null) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                        else Color.Transparent,
                         labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
                         leadingIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     ),
                     modifier = Modifier.widthIn(max = 230.dp),
                 )
+                if (app.route != null) {
+                    TextButton(
+                        onClick = onClearRoute,
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    ) {
+                        Text(
+                            text = stringResource(R.string.route_clear),
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                    }
+                }
                 Spacer(Modifier.weight(1f))
                 if (!app.volumeControllable) {
                     Text(
@@ -787,6 +841,23 @@ private fun AppAudioCard(
                     )
                 }
             }
+
+            val route = app.route
+            if (route != null) {
+                Text(
+                    text = when (route.state) {
+                        RouteStatusInfo.STATE_ACTIVE -> stringResource(R.string.route_state_active, route.targetDeviceName)
+                        RouteStatusInfo.STATE_PENDING_MEDIA -> stringResource(R.string.route_state_pending, route.targetDeviceName)
+                        RouteStatusInfo.STATE_FAILED -> stringResource(R.string.route_state_failed, route.note)
+                        else -> route.note
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (route.state == RouteStatusInfo.STATE_FAILED) MaterialTheme.colorScheme.error
+                    else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
+
         }
     }
 }
