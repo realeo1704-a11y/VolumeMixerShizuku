@@ -87,6 +87,7 @@ class SessionMappingTest {
         currentDeviceName = "Speaker",
         targetDeviceType = 8,
         targetDeviceName = target,
+        targetDeviceAddress = "AA:BB",
         needsRestart = true,
         note = "",
     )

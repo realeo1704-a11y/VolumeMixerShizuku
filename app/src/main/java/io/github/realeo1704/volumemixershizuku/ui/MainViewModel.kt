@@ -10,6 +10,7 @@ import androidx.lifecycle.viewModelScope
 import io.github.realeo1704.volumemixershizuku.AppContainer
 import io.github.realeo1704.volumemixershizuku.data.AudioMixerRepository
 import io.github.realeo1704.volumemixershizuku.data.VolumePreferences
+import io.github.realeo1704.volumemixershizuku.data.RoutePreferences
 import io.github.realeo1704.volumemixershizuku.data.model.AudioOutputInfo
 import io.github.realeo1704.volumemixershizuku.data.model.RouteStatusInfo
 import io.github.realeo1704.volumemixershizuku.shizuku.ShizukuStatus
@@ -28,10 +29,14 @@ import kotlinx.coroutines.withContext
 class MainViewModel(
     private val repository: AudioMixerRepository,
     private val volumePreferences: VolumePreferences,
+    private val routePreferences: RoutePreferences,
     private val packageManager: PackageManager,
     private val packageName: String,
     private val ownUid: Int,
 ) : ViewModel() {
+
+    /** UIDs already restored in this session, so a failing route is not retried forever. */
+    private val restoredUids = mutableSetOf<Int>()
 
     private val _uiState = MutableStateFlow(MainUiState())
     val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
@@ -99,7 +104,6 @@ class MainViewModel(
             }
         }
     }
-
     fun requestPermission() = repository.requestPermission()
 
     fun openShizuku() = repository.openShizuku()
@@ -130,14 +134,18 @@ class MainViewModel(
                     _uiState.update { it.copy(errorMessage = throwable.userMessage()) }
                 }
             // The pinning track follows the per-app volume even when the app is silent.
-            routes[uid]?.let { route ->
-                val target = _uiState.value.outputs.firstOrNull { it.type == route.targetDeviceType }
-                if (target != null) {
-                    runCatching {
-                        repository.setUidRoute(uid, target.type, targetAddress(target), clamped)
+                routes[uid]?.let { route ->
+                    val target = _uiState.value.outputs.firstOrNull {
+                        it.type == route.targetDeviceType &&
+                            (route.targetDeviceAddress.isBlank() ||
+                                it.address == route.targetDeviceAddress)
+                    }
+                    if (target != null) {
+                        runCatching {
+                            repository.setUidRoute(uid, target.type, targetAddress(target), clamped)
+                        }
                     }
                 }
-            }
         }
         pendingVolumeJobs[uid] = job
         job.invokeOnCompletion {
@@ -161,16 +169,16 @@ class MainViewModel(
      * on that mix. A player the app already had keeps sounding on its original output
      * until the user pauses and plays again.
      */
-    fun applyRoute(uid: Int, outputType: Int) {
-        val target = _uiState.value.outputs.firstOrNull { it.type == outputType } ?: return
-        launchRoute(uid, target)
-    }
+    fun applyRoute(uid: Int, output: AudioOutputInfo) = launchRoute(uid, output)
 
     fun clearRoute(uid: Int) {
         viewModelScope.launch {
             _uiState.update { it.copy(routingBusyUid = uid) }
             runCatching { repository.clearUidRoute(uid) }
-                .onSuccess { routes.remove(uid) }
+                .onSuccess {
+                    routes.remove(uid)
+                    routePreferences.remove(uid)
+                }
                 .onFailure { throwable ->
                     _uiState.update { it.copy(errorMessage = throwable.userMessage()) }
                 }
@@ -183,7 +191,9 @@ class MainViewModel(
         viewModelScope.launch {
             _uiState.update { it.copy(simultaneousBusy = true) }
             val result = runCatching { repository.setSimultaneousPlayback(enabled) }.getOrNull()
-            val actual = runCatching { repository.isSimultaneousPlaybackEnabled() }.getOrDefault(enabled)
+            val actual = runCatching { repository.isSimultaneousPlaybackEnabled() }
+                .getOrDefault(enabled)
+            volumePreferences.setSimultaneousPlayback(actual)
             _uiState.update {
                 it.copy(
                     simultaneousPlayback = actual,
@@ -208,6 +218,9 @@ class MainViewModel(
             val result = repository.setUidRoute(uid, target.type, targetAddress(target), volumes[uid] ?: 1f)
             if (result != null) {
                 routes[uid] = result
+                if (result.targetDeviceType != 0) {
+                    routePreferences.save(uid, result.targetDeviceType, result.targetDeviceAddress)
+                }
             } else {
                 _uiState.update { it.copy(errorMessage = "Routing request failed") }
             }
@@ -218,11 +231,48 @@ class MainViewModel(
 
     private fun targetAddress(output: AudioOutputInfo): String = output.address
 
+    /**
+     * Re-applies the outputs pinned before the shell process was recreated.
+     *
+     * The daemon normally keeps its routes; this is the safety net for the cases where it
+     * cannot (Shizuku restart, phone reboot, service upgrade) so the mixer comes back as
+     * the user left it instead of needing to be configured again.
+     */
+    private suspend fun restoreSavedRoutes(statuses: List<RouteStatusInfo>) {
+        val saved = routePreferences.loadAll()
+        if (saved.isEmpty()) return
+        val alreadyRouted = statuses.filter { it.targetDeviceType != 0 }.map { it.uid }.toSet()
+        val missing = saved.filterKeys { it !in alreadyRouted && it !in routes }
+        if (missing.isEmpty()) return
+        val outputs = runCatching { repository.loadOutputs() }.getOrDefault(emptyList())
+        missing.forEach { (uid, target) ->
+            // A failure (device half-connected, ROM that refuses the mix) must not become
+            // a retry on every polling tick: one attempt per connection is enough.
+            if (!restoredUids.add(uid)) return@forEach
+            val output = outputs.firstOrNull { deviceKey(it) == target } ?: return@forEach
+            val result = runCatching {
+                repository.setUidRoute(uid, output.type, targetAddress(output), volumes[uid] ?: 1f)
+            }.getOrNull() ?: return@forEach
+            if (result.targetDeviceType != 0) routes[uid] = result
+        }
+    }
+    private fun deviceKey(output: AudioOutputInfo): String =
+        output.type.toString() + "/" + output.address
+
+    /** Re-reads the output list so a headset paired while the app is open shows up. */
+    private suspend fun refreshOutputs() {
+        val outputs = runCatching { repository.loadOutputs() }.getOrNull() ?: return
+        if (outputs != _uiState.value.outputs) {
+            _uiState.update { it.copy(outputs = outputs) }
+        }
+    }
+
     private fun ensurePolling() {
         if (!screenActive || pollingJob?.isActive == true) return
         pollingJob = viewModelScope.launch {
             while (isActive) {
                 if (repository.status.value is ShizukuStatus.Connected) {
+                    refreshOutputs()
                     reloadSessions(manual = false)
                 }
                 delay(POLL_INTERVAL_MS)
@@ -233,6 +283,7 @@ class MainViewModel(
     private fun loadConnectedState() {
         viewModelScope.launch {
             applyPersistedVolumes()
+            restoredUids.clear()
             loadAuxiliaryData()
             reloadSessions(manual = false)
             if (screenActive) ensurePolling()
@@ -249,7 +300,16 @@ class MainViewModel(
         if (repository.status.value !is ShizukuStatus.Connected) return
         val outputs = runCatching { repository.loadOutputs() }.getOrDefault(emptyList())
         val diagnostics = runCatching { repository.diagnostics() }.getOrDefault("")
-        val simultaneous = runCatching { repository.isSimultaneousPlaybackEnabled() }.getOrDefault(false)
+        var simultaneous = runCatching { repository.isSimultaneousPlaybackEnabled() }
+            .getOrDefault(false)
+        // The shell process can be recreated (Shizuku update or restart): restore the
+        // focus policy the user asked for instead of handing audio focus back silently.
+        val desired = volumePreferences.loadSimultaneousPlayback()
+        if (desired != simultaneous) {
+            runCatching { repository.setSimultaneousPlayback(desired) }
+            simultaneous = runCatching { repository.isSimultaneousPlaybackEnabled() }
+                .getOrDefault(simultaneous)
+        }
         _uiState.update {
             it.copy(outputs = outputs, diagnostics = diagnostics, simultaneousPlayback = simultaneous)
         }
@@ -266,7 +326,12 @@ class MainViewModel(
         try {
             val sessions = repository.loadSessions()
             val statuses = repository.loadRouteStatus()
-            statuses.filter { it.uid > 0 }.forEach { routes[it.uid] = it }
+            // The service is the source of truth: a route cleared there (or lost with a
+            // restarted shell process) must disappear from the cards as well.
+            routes.clear()
+            statuses.filter { it.uid > 0 && it.targetDeviceType != 0 }
+                .forEach { routes[it.uid] = it }
+            restoreSavedRoutes(statuses)
             val outputs = _uiState.value.outputs
             val apps = withContext(Dispatchers.IO) {
                 enrichWithUiData(
@@ -360,6 +425,7 @@ class MainViewModel(
                 return MainViewModel(
                     repository = container.repository,
                     volumePreferences = container.volumePreferences,
+            routePreferences = container.routePreferences,
                     packageManager = container.packageManager,
                     packageName = container.packageName,
                     ownUid = runCatching {

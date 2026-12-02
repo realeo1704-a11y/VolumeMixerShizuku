@@ -20,6 +20,8 @@ data class RouteStatusInfo(
     val currentDeviceName: String,
     val targetDeviceType: Int,
     val targetDeviceName: String,
+    /** HAL address of the chosen output: two Bluetooth sinks share the same type. */
+    val targetDeviceAddress: String,
     val needsRestart: Boolean,
     val note: String,
 ) : Parcelable {

@@ -194,12 +194,29 @@ non possono essere instradate.
 
 ### 5.4 Ciclo di vita e sicurezza
 
-- L'app passa al servizio un IBinder token (attachClient): linkToDeath chiude il servizio
-  quando l'app termina, rilasciando appliers, mix e affinity prima di halt(0). Senza questo
-  restavano processi :audio_mixer orfani con policy registrate.
-- setUidRoute rifiuta Process.myUid(): il servizio shell non instrada se stesso (le sue
-  tracce mute finirebbero in un'altra uscita e la renderebbero smorzata).
-- getSessions marca isOwnProcess e la UI esclude quella riga dal mixer.
+- Il servizio gira in modalità **daemon** (`UserServiceArgs.daemon(true)`): il processo
+  `:audio_mixer` sopravvive alla morte del processo dell’app, quindi mix, affinity e focus
+  policy restano attivi mentre l’utente ascolta in un’altra app. È la correzione del
+  comportamento 0.2.0, dove la morte del client rilasciava tutto e la card mostrava
+  «Riprova».
+- Il client passa un `IBinder` token (`attachClient`) solo per sapere quando l’app sparisce:
+  `linkToDeath` ora chiama `onClientGone()`, che tiene le route e programma uno spegnimento
+  pigro (`IDLE_SHUTDOWN_MS`, 10 minuti) solo se non resta nulla da servire. Un nuovo token
+  annulla lo spegnimento.
+- `shutdown()` (version change, unbind di Shizuku, idle) rilascia appliers, mix e policy e
+  poi `halt(0)`.
+- `setUidRoute` rifiuta `Process.myUid()`: il servizio shell non instrada sé stesso (le sue
+  tracce mute finirebbero in un’altra uscita e la renderebbero smorzata).
+- `getSessions` marca `isOwnProcess` e la UI esclude quella riga dal mixer.
+- La chiave di una route è `type/address` (`AudioDeviceAttributes`), non il solo tipo: due
+  cuffie Bluetooth condividono `TYPE_BLUETOOTH_A2DP` e prima veniva scelta sempre la prima.
+- Quando entra una nuova uscita la policy viene ricostruita: `UidRouteApplier.rebind()`
+  riregistra l’affinity e ricrea la traccia muta di ogni app già agganciata, così il primo
+  routing non decade aggiungendo il secondo (Spotify in cuffia + YouTube Music sullo
+  speaker).
+- L’app salva `uid -> type/address` in `RoutePreferences` e lo riapplica al reconnect se il
+  servizio è stato ricreato (riavvio di Shizuku, aggiornamento, reboot): il mixer torna
+  com’era senza riconfigurare nulla.
 
 ### 5.5 Focus audio esterno (riproduzione simultanea)
 
@@ -217,11 +234,21 @@ Mediaserver non gestisce più il focus da sé: le richieste arrivano alla policy
 concede tutte. È globale sul dispositivo finché la policy è registrata, e per questo è un
 interruttore esplicito marcato sperimentale.
 
+Lo stato dell’interruttore è salvato in `VolumePreferences` e riconciliato a ogni
+connessione: se il servizio viene ricreato la policy torna attiva da sola, senza che
+l’utente debba riattivarla (o peggio, senza che due app tornino a darsi il turno).
+
 ### 5.6 Limiti reali
 
 - Un player già attivo non si sposta: va in pausa e riavviato (la UI lo dice esplicitamente).
 - Mix di re-rendering: effetti spaziali/offload possono alterare la resa.
-- Uscite Bluetooth: disponibili solo quando sono collegate e attive come profilo; cambiando
+- Uscite Bluetooth: compaiono quando sono collegate; la lista si aggiorna durante il
+  polling e ogni voce è identificata da tipo + indirizzo. Scollegando un device l’aggancio
+  resta e la card segnala che l’uscita non è disponibile.
+- Due uscite dello stesso tipo restano distinte, ma **una stessa app non può essere
+  duplicata su due uscite**: `setUidDeviceAffinity` interpreta la lista come «una di
+  queste», e ogni player ha una sola uscita. La combinazione cuffie + speaker si ottiene
+  con due app diverse, una per uscita.
   device va fatto **Sgancia** + riaggancio.
 - Su build OEM che ignorano l'affinity, lo stato diventa UNSUPPORTED/FAILED con il note
   dell'errore nella card; il servizio logga `Policy status after affinity: <n>`.

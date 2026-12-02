@@ -111,7 +111,12 @@ class ShizukuController(private val context: Context) {
     private val userServiceArgs = Shizuku.UserServiceArgs(
         ComponentName(appContext.packageName, AudioMixerUserService::class.java.name)
     )
-        .daemon(false)
+        // Daemon mode: Shizuku keeps the shell process alive when this app process dies,
+        // which is what makes per-app routing and the focus policy survive leaving the
+        // app. Shizuku stops it on unbind, on a version change or when it restarts.
+        // The version below is the app versionCode: bumping it recycles a daemon that
+        // still runs code from an older install (the routes are restored from prefs).
+        .daemon(true)
         .processNameSuffix("audio_mixer")
         .debuggable(BuildConfig.DEBUG)
         .version(BuildConfig.VERSION_CODE)

@@ -1,5 +1,29 @@
 # Changelog
 
+## 0.3.0 — 2026-12-02
+
+- **Il routing sopravvive all’uscita dall’app.** Il servizio shell ora gira in modalità
+  daemon: chiudere l’app (o il suo processo) non rilascia più mix e affinity, quindi la
+  musica non si interrompe e tornando nell’app le card non mostrano più “Riprova”. Il
+  processo si spegne da solo dieci minuti dopo l’ultimo uso, o quando Shizuku lo riavvia.
+- **Le uscite si distinguono per tipo *e* indirizzo.** Due cuffie Bluetooth (o due casse)
+  condividono `TYPE_BLUETOOTH_A2DP`: prima veniva scelta sempre la prima, ora il routing
+  usa l’indirizzo HAL del device selezionato, in UI e nel servizio.
+- **Si possono agganciare più app insieme, ognuna su un’uscita diversa.** Quando una nuova
+  uscita entra nella policy le altre app vengono ri-registrate e la loro traccia muta viene
+  ricreata: il primo aggancio non decade più aggiungendo il secondo (Spotify in cuffia +
+  YouTube Music sullo speaker).
+- **Il selettore uscite si aggiorna da solo.** Se colleghi le cuffie mentre l’app è aperta
+  compaiono senza riavviare nulla, e la scelta corrente è evidenziata per indirizzo.
+- **Le scelte vengono ricordate.** UID e uscita finiscono nelle preferenze: se Shizuku o il
+  telefono si riavviano, alla prima riapertura le app vengono riagganciate alle stesse
+  uscite e la politica di focus viene riattivata, senza rifare tutto a mano.
+- **La politica di focus è persistente.** L’interruttore “Riproduci due app insieme”
+  ricorda lo stato e lo ripristina quando il servizio viene ricreato.
+- Diagnostica del servizio più pulita (niente più dump dei device a ogni aggancio fallito).
+
+## 0.2.0 — 2026-12-02
+
 ## 0.2.0 — 2026-12-02
 
 - **Routing per-app (sperimentale).** Ogni app può essere agganciata a una uscita diversa

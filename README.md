@@ -8,7 +8,7 @@
 ![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white)
 ![Shizuku 13.1.5](https://img.shields.io/badge/Shizuku-13.1.5-8A2BE2)
 
-**Versione:** `0.2.0` · **Stato:** alpha · **Package:** `io.github.realeo1704.volumemixershizuku`
+**Versione:** `0.3.0` · **Stato:** alpha · **Package:** `io.github.realeo1704.volumemixershizuku`
 
 ---
 
@@ -39,7 +39,9 @@ con i privilegi della shell Android.
 | Persistenza del volume tra riavvii | ✅ |
 | Uscita audio corrente mostrata per app | ✅ |
 | Routing per-app verso speaker/Bluetooth/USB/BLE | 🧪 sperimentale (da 0.2.0) |
+| Più app insieme su uscite diverse (es. cuffie + speaker) | 🧪 sperimentale (da 0.3.0) |
 | Riproduzione simultanea di più app (focus audio) | 🧪 sperimentale (da 0.2.0) |
+| Routing e focus ricordati dopo la chiusura dell’app o il riavvio del servizio | ✅ (da 0.3.0) |
 
 > **Nota:** dalla 0.2.0 ogni app può essere agganciata a un’uscita diversa — per esempio
 > Spotify nel Bluetooth e YouTube Music nello speaker del telefono. Funziona con le API
@@ -48,25 +50,26 @@ con i privilegi della shell Android.
 
 ---
 
-## Verifica della build 0.2.0
+## Verifica della build 0.3.0
 
-- Compilazione debug/release e Android Lint completate senza errori con JDK 17 e SDK 35.
-- Test unitari JVM sull’aggregazione delle sessioni per UID (`./gradlew :app:testDebugUnitTest`).
-- Routing verificato sull’emulatore AOSP Android 14 (API 34) con Shizuku avviato via ADB:
-  `Routing policy registered with 1 mixes`, `Route uid=10197 -> Speaker (2/)`,
-  `Policy status after affinity: 2`, stato `PENDING_MEDIA` con l’avviso di riavviare la
-  riproduzione, e rilascio pulito con **Sgancia**.
-- Interruttore «Riproduci due app insieme» verificato: `Focus policy registered` alla
-  attivazione e deregistrazione allo spegnimento.
-- **Non verificato**: instradamento su un’uscita Bluetooth fisica (l’emulatore non espone
-  cuffie/speaker BT) e il comportamento su telefoni con build OEM modificate.
-- Test end-to-end su emulatore AOSP Android 14 (API 34) con Shizuku 13.6 avviato via ADB:
+- Compilazione debug/release e test unitari JVM (`./gradlew :app:testDebugUnitTest :app:assembleRelease`).
+- **Sopravvivenza all’uscita dall’app** provata su emulatore AOSP Android 14 (API 34) con
+  Shizuku avviato via ADB: con `am force-stop` sull’app il processo `:audio_mixer` resta
+  attivo, il log mostra `Client died, keeping routes alive`, la sessione audio continua e
+  `dumpsys audio` mostra ancora `External focus policy` con il player `uid 10197` attivo.
+  Riaprendo l’app le card tornano con l’uscita agganciata e nessun «Riprova».
+- **Ripristino automatico**: uccidendo il processo shell (simulazione di riavvio del
+  servizio) e riaprendo l’app, il nuovo servizio riceve di nuovo `Route uid=10197 ->
+  Speaker` e `Focus policy registered` senza toccare la UI.
+- **Non verificato**: instradamento su uscite Bluetooth fisiche e su due uscite BT
+  contemporanee (l’emulatore non espone cuffie o casse Bluetooth), e il comportamento su
+  build OEM modificate.
+- Test end-to-end su emulatore AOSP Android 14 (API 34) con Shizuku avviato via ADB:
   binding del `UserService`, comparsa della sessione `USAGE_MEDIA`, modifica del volume
   verificata nel gain del mixer di AudioFlinger e riapplicazione del valore dopo la
   riconnessione del servizio.
 - Il test ha usato un’app audio temporanea (non inclusa nel repository). Non sostituisce
   una verifica su dispositivi fisici e build OEM diverse.
-
 ---
 
 ## Come funziona
@@ -213,9 +216,11 @@ Come funziona, in sintesi (dettagli in [`docs/ARCHITECTURE.md`](docs/ARCHITECTUR
 - **La traccia già in corso non si sposta.** Android instrada un player quando viene creato:
   la UI mostra «metti in pausa e riproduci di nuovo» perché è esattamente ciò che serve.
   Il chip diventa via via `Agganciata`/`In attesa` finché l’app crea il nuovo player.
-- **Serve un’uscita realmente presente.** Le cuffie Bluetooth compaiono nella lista solo se
-  sono collegate e scelte come uscita attiva; se cambi dispositivo, premi **Sgancia** e
-  riapplica.
+- **Serve un’uscita realmente presente.** Le cuffie Bluetooth compaiono quando sono
+  collegate, e la lista si aggiorna da sola mentre l’app è aperta. Ogni uscita è
+  identificata da tipo **e indirizzo**, quindi due dispositivi dello stesso tipo restano
+  distinguibili. Se scolleghi un device l’aggancio resta, ma la card segnala che l’uscita
+  non è disponibile finché non lo ricolleghi.
 - **Mix di re-rendering.** Funziona con il playback stereo standard; app con effetti
   spaziali/offload possono suonare diverse o non spostarsi.
 - **Non è un routing hardware.** Non crea sink virtuali: sposta l’app su un’uscita che esiste
@@ -235,6 +240,27 @@ nelle cuffie e l’altro nello speaker.
 È **globale**: mentre è attivo riguarda tutte le app del dispositivo, quindi anche due
 app che normalmente si darebbero il turno suoneranno insieme. Se non ti serve più,
 spegni l’interruttore.
+
+Lo stato dell’interruttore viene ricordato: se Shizuku o il servizio si riavviano, alla
+prima riapertura la politica viene riregistrata da sola.
+
+### Cuffie e speaker insieme
+
+Con la politica di focus attiva puoi tenere due app in riproduzione, ognuna su un’uscita
+diversa — per esempio Spotify sulle cuffie Bluetooth e YouTube Music sullo speaker del
+telefono:
+
+1. collega le cuffie (e, se vuoi, la seconda uscita) e apri il mixer;
+2. apri il selettore della prima app e scegli le cuffie, poi quello della seconda e scegli
+   lo speaker;
+3. metti in pausa e riprendi ciascuna app una volta: Android applica l’uscita quando il
+   player viene creato.
+
+Una cosa che Android non permette, e che qui non viene simulata: **la stessa app non può
+suonare su due uscite contemporaneamente**. `setUidDeviceAffinity` accetta più device solo
+come alternativa («una di queste»), non come duplicazione, e ogni player ha una sola uscita.
+Per avere la stessa musica su cuffie e cassa servono due app (o una cattura loopback, che
+aggiunge latenza e non è implementata).
 
 ---
 ## Struttura del progetto

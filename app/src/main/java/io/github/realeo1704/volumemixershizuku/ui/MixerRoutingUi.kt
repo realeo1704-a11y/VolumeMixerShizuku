@@ -119,7 +119,7 @@ internal fun RoutePickerContent(
                             name = output.name,
                             detail = output.subtitle(),
                             selected = app.route?.targetDeviceType == output.type &&
-                                app.route?.targetDeviceName == output.name,
+                                app.route?.targetDeviceAddress == output.address,
                             enabled = !busy,
                             onClick = { onPick(output) },
                         )

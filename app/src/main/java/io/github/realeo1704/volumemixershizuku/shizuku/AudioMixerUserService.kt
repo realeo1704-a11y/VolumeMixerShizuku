@@ -52,8 +52,11 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
     private val lastAppliedByPlayer = HashMap<Int, Float>()
     private val playedPlayers = HashSet<Int>()
 
-    /** UID -> synthetic AudioDeviceInfo.TYPE_* value of the output chosen by the user. */
-    private val routeByUid = LinkedHashMap<Int, Int>()
+    /**
+     * UID -> "type/address" of the output chosen by the user. The address matters: two
+     * Bluetooth sinks share TYPE_BLUETOOTH_A2DP and must stay distinguishable.
+     */
+    private val routeByUid = LinkedHashMap<Int, String>()
     private val routeAppliers = HashMap<Int, UidRouteApplier>()
 
     /** Foreground package per UID, from UsageStats. Used only for UIDs without media playback. */
@@ -75,22 +78,52 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
     }
 
     private var clientToken: IBinder? = null
+    private var idleShutdown: Runnable? = null
 
     /**
-     * Keeps the shell process honest: Shizuku leaves one app_process alive per bind, so
-     * a token that dies with the app is what releases policies and route tracks instead
-     * of leaking a process (and its audio routes) on every restart.
+     * The app hands over a binder that dies with it.
+     *
+     * The service runs in Shizuku daemon mode, so losing that binder must not tear the
+     * audio state down: routes and the focus policy keep working while the user listens
+     * in another app. The process stops by itself only when the app is gone and nothing
+     * is pinned, or when Shizuku unbinds it.
      */
     @Synchronized
     override fun attachClient(token: IBinder?) {
-        if (token == null || clientToken != null) return
+        if (token == null) return
+        idleShutdown?.let {
+            mainHandler.removeCallbacks(it)
+            idleShutdown = null
+        }
+        if (clientToken === token) return
         clientToken = token
         runCatching {
             token.linkToDeath({
-                Log.i(TAG, "Client died, releasing routes")
-                shutdown()
+                Log.i(TAG, "Client died, keeping routes alive")
+                onClientGone()
             }, 0)
         }.onFailure { Log.w(TAG, "Cannot watch the client binder", it) }
+    }
+
+    @Synchronized
+    private fun onClientGone() {
+        clientToken = null
+        if (routeAppliers.isEmpty() && focusPolicy == null) scheduleIdleShutdown()
+    }
+
+    /** Releases an idle shell process the app forgot about, without touching audio state. */
+    private fun scheduleIdleShutdown() {
+        idleShutdown?.let { mainHandler.removeCallbacks(it) }
+        val task = Runnable {
+            synchronized(this) {
+                if (clientToken == null && routeAppliers.isEmpty() && focusPolicy == null) {
+                    Log.i(TAG, "No client and no audio state left, releasing the shell process")
+                    shutdown()
+                }
+            }
+        }
+        idleShutdown = task
+        mainHandler.postDelayed(task, IDLE_SHUTDOWN_MS)
     }
 
     @Synchronized
@@ -260,20 +293,20 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
         require(uid > 0) { "Invalid UID" }
         require(uid != Process.myUid()) { "The shell service cannot route itself" }
 
-        val current = routeByUid[uid]
-        if (current == deviceType) return describeRoute(uid)
-
         val device = findOutput(deviceType, deviceAddress.orEmpty())
             ?: return run {
-                val list = runCatching { audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }
-                    .getOrDefault(emptyArray())
-                    .joinToString { "${it.type}/${it.address}/sink=${it.isRoutableSink()}" }
-                Log.w(TAG, "Missing device $deviceType address='$deviceAddress' among $list")
+                Log.w(TAG, "Output $deviceType/$deviceAddress is not connected")
                 failedRoute(ROUTE_UNSUPPORTED, "Device $deviceType is not available")
             }
 
+        val deviceKey = "${device.type}/${device.address}"
+        val current = routeByUid[uid]
+        if (current == deviceKey) return describeRoute(uid)
+
         // A sink plugged in after the policy was built has no mix yet, so the policy is
         // rebuilt: this is what makes a Bluetooth speaker picked mid-session routable.
+        // The rebuild re-registers every other app's affinity as well, so mixing two
+        // routes on two outputs does not drop the first one.
         val policy = ensureRoutingPolicy(force = (device.type to device.address) !in routingKeys)
             ?: return failedRoute(ROUTE_UNSUPPORTED, lastRouteError ?: "Audio policy unavailable")
 
@@ -297,7 +330,7 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
         // otherwise the app would fall back to the system route for a moment.
         routeAppliers.remove(uid)?.release()
         routeAppliers[uid] = applier
-        routeByUid[uid] = device.type
+        routeByUid[uid] = deviceKey
         Log.i(TAG, "Route uid=$uid -> ${device.outputDisplayName()} (${device.type}/${device.address})")
         Log.i(TAG, "Policy status after affinity: ${policy.status}")
         return describeRoute(uid)
@@ -469,8 +502,11 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
         }
         Log.i(TAG, "Routing policy registered with ${mixes.size} mixes")
         routingKeys = sinks.map { it.type to it.address }.toSet()
-        routeAppliers.values.forEach { it.attach(policy) }
         routingPolicy = policy
+        // The new policy owns new mixes: every existing route is re-registered on it and
+        // gets its silent track back, otherwise the app routed first would fall back to
+        // the system output as soon as a second device is added.
+        routeAppliers.values.forEach { it.rebind(policy) }
         return policy
     }
 
@@ -618,6 +654,7 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
             currentDeviceName = lastMediaOutput.second,
             targetDeviceType = target?.type ?: 0,
             targetDeviceName = target?.outputDisplayName().orEmpty(),
+            targetDeviceAddress = target?.address.orEmpty(),
             needsRestart = state == ROUTE_PENDING_MEDIA || state == ROUTE_PENDING_SEPARATE_TRACK,
             note = note,
         )
@@ -634,6 +671,7 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
             currentDeviceName = lastMediaOutput.second,
             targetDeviceType = 0,
             targetDeviceName = "",
+            targetDeviceAddress = "",
             needsRestart = state == ROUTE_FAILED,
             note = message,
         )
@@ -721,14 +759,20 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
         /** The policy currently holding the affinity; it changes when sinks come and go. */
         private var activePolicy: AudioPolicy = initialPolicy
 
-        /** Re-applies the affinity after the service rebuilt its routing policy. */
-        fun attach(next: AudioPolicy) {
+        /**
+         * Moves this route onto a rebuilt policy. The old mixes died with the old policy, so
+         * the silent track is created again: a mix without players is dropped by
+         * AudioPolicyService and the affinity would only apply to the next player.
+         */
+        fun rebind(next: AudioPolicy) {
             activePolicy = next
+            releaseTrack()
             if (affinitySet) {
-                val ok = runCatching { activePolicy.setUidDeviceAffinity(uid, listOf(device)) }
-                    .getOrElse { error = "Re-affinity failed: ${it.describeFailure()}"; false }
-                affinitySet = ok
+                affinitySet = runCatching { activePolicy.setUidDeviceAffinity(uid, listOf(device)) }
+                    .onFailure { error = "Re-affinity failed: ${it.describeFailure()}" }
+                    .getOrDefault(false)
             }
+            if (affinitySet) bind()
         }
 
         /** Keeps this UID out of the system route and inside the mix of the chosen device. */
@@ -749,6 +793,7 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
         /** Silent player whose presence keeps the device mix registered in AudioFlinger. */
         fun bind(): Boolean {
             if (!affinitySet) return false
+            releaseTrack()
             val format = AudioFormat.Builder()
                 .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
                 .setSampleRate(MIX_SAMPLE_RATE)
@@ -796,11 +841,16 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
                 .onFailure { Log.w(TAG, "Silent track volume update failed", it) }
         }
 
-        fun release() {
-            runCatching { track?.pause() }
-            runCatching { track?.flush() }
-            runCatching { track?.release() }
+        private fun releaseTrack() {
+            val owner = track ?: return
+            runCatching { owner.pause() }
+            runCatching { owner.flush() }
+            runCatching { owner.release() }
             track = null
+        }
+
+        fun release() {
+            releaseTrack()
             if (affinitySet) {
                 runCatching { activePolicy.removeUidDeviceAffinity(uid) }
                 affinitySet = false
@@ -924,7 +974,7 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
 
     private companion object {
         const val TAG = "VolumeMixerUserService"
-        const val SERVICE_VERSION = 2
+        const val SERVICE_VERSION = 3
         const val DEFAULT_VOLUME = 1f
         const val PLAYER_STATE_RELEASED = 0
         const val PLAYER_STATE_PAUSED = 3
@@ -945,6 +995,9 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
         const val MAX_ROUTABLE_DEVICES = 12
         const val BACKGROUND_REFRESH_MS = 20_000L
         const val BACKGROUND_WINDOW_MIN = 60L
+
+        /** Time an unused daemon process waits for the app before exiting by itself. */
+        const val IDLE_SHUTDOWN_MS = 10 * 60_000L
 
         /** AudioManager.SUCCESS / AudioManager.ERROR are @hide in the public SDK. */
         const val REGISTER_OK = 0

@@ -151,7 +151,7 @@ fun VolumeMixerScreen(
     onVolumeChanged: (Int, Float) -> Unit,
     onToggleMute: (Int) -> Unit,
     onDismissError: () -> Unit,
-    onRouteChosen: (Int, Int) -> Unit,
+    onRouteChosen: (Int, AudioOutputInfo) -> Unit,
     onClearRoute: (Int) -> Unit,
     onSetSimultaneousPlayback: (Boolean) -> Unit,
     onDismissSimultaneousMessage: () -> Unit,
@@ -343,7 +343,7 @@ fun VolumeMixerScreen(
                     if (output == null) {
                         onClearRoute(pickerApp.uid)
                     } else {
-                        onRouteChosen(pickerApp.uid, output.type)
+                        onRouteChosen(pickerApp.uid, output)
                     }
                 },
                 onBack = { routeTargetUid = null },
