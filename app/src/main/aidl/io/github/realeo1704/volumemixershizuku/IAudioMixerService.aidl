@@ -21,6 +21,10 @@ interface IAudioMixerService {
     /** Pins one app to the given output device, creating the audio policy on first use. */
     RouteStatusInfo setUidRoute(int uid, int deviceType, String deviceAddress, float volume);
     RouteStatusInfo clearUidRoute(int uid);
+
+    /** Pause + play the app's own media session so the next AudioTrack picks the route up. */
+    RouteStatusInfo restartUidPlayback(int uid);
+
     List<RouteStatusInfo> getRouteStatus();
 
     /** Registers the audio-focus policy that lets several media apps play at once. */

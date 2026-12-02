@@ -19,24 +19,23 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Apps
-import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.BluetoothAudio
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Code
 import androidx.compose.material.icons.rounded.ContentCopy
@@ -50,13 +49,11 @@ import androidx.compose.material.icons.rounded.LockOpen
 import androidx.compose.material.icons.rounded.PhoneAndroid
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.SpeakerGroup
 import androidx.compose.material.icons.rounded.Speaker
-import androidx.compose.material.icons.rounded.Tv
+import androidx.compose.material.icons.rounded.SpeakerGroup
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material.icons.rounded.Usb
-import androidx.compose.material.icons.automirrored.rounded.VolumeOff
-import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
@@ -134,6 +131,7 @@ fun VolumeMixerApp(viewModel: MainViewModel) {
         onDismissError = viewModel::dismissError,
         onRouteChosen = viewModel::applyRoute,
         onClearRoute = viewModel::clearRoute,
+        onRestartRoute = viewModel::restartRoute,
         onSetSimultaneousPlayback = viewModel::setSimultaneousPlayback,
         onDismissSimultaneousMessage = viewModel::dismissSimultaneousMessage,
     )
@@ -153,6 +151,7 @@ fun VolumeMixerScreen(
     onDismissError: () -> Unit,
     onRouteChosen: (Int, AudioOutputInfo) -> Unit,
     onClearRoute: (Int) -> Unit,
+    onRestartRoute: (Int) -> Unit,
     onSetSimultaneousPlayback: (Boolean) -> Unit,
     onDismissSimultaneousMessage: () -> Unit,
 ) {
@@ -165,38 +164,36 @@ fun VolumeMixerScreen(
     val uriHandler = LocalUriHandler.current
     val sourceUrl = stringResource(R.string.source_url)
 
-    val topGlow = MaterialTheme.colorScheme.primaryContainer.copy(
-        alpha = if (darkTheme) 0.38f else 0.6f
-    )
-    val background = Brush.verticalGradient(
-        colors = listOf(
-            topGlow,
-            MaterialTheme.colorScheme.surface,
-            MaterialTheme.colorScheme.surface,
-        ),
-        startY = 0f,
-        endY = 1400f,
-    )
+    val topGlow =
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = if (darkTheme) 0.38f else 0.6f)
+    val background =
+        Brush.verticalGradient(
+            colors =
+                listOf(
+                    topGlow,
+                    MaterialTheme.colorScheme.surface,
+                    MaterialTheme.colorScheme.surface,
+                ),
+            startY = 0f,
+            endY = 1400f,
+        )
 
     Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(background),
+        modifier = Modifier.fillMaxSize().background(background),
     ) {
         Scaffold(
             containerColor = Color.Transparent,
             contentWindowInsets = WindowInsets.safeDrawing,
         ) { innerPadding ->
             LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-                contentPadding = PaddingValues(
-                    start = 20.dp,
-                    top = 18.dp,
-                    end = 20.dp,
-                    bottom = 36.dp,
-                ),
+                modifier = Modifier.fillMaxSize().padding(innerPadding),
+                contentPadding =
+                    PaddingValues(
+                        start = 20.dp,
+                        top = 18.dp,
+                        end = 20.dp,
+                        bottom = 36.dp,
+                    ),
                 verticalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 item(key = "hero") {
@@ -208,75 +205,83 @@ fun VolumeMixerScreen(
                 }
 
                 when (val connection = state.connection) {
-                    ShizukuStatus.Checking -> item(key = "checking") {
-                        OnboardingCard(
-                            icon = Icons.Rounded.Tune,
-                            title = stringResource(R.string.checking_title),
-                            body = stringResource(R.string.checking_body),
-                            loading = true,
-                        )
-                    }
+                    ShizukuStatus.Checking ->
+                        item(key = "checking") {
+                            OnboardingCard(
+                                icon = Icons.Rounded.Tune,
+                                title = stringResource(R.string.checking_title),
+                                body = stringResource(R.string.checking_body),
+                                loading = true,
+                            )
+                        }
 
-                    ShizukuStatus.Connecting -> item(key = "connecting") {
-                        OnboardingCard(
-                            icon = Icons.Rounded.Tune,
-                            title = stringResource(R.string.connecting_title),
-                            body = stringResource(R.string.connecting_body),
-                            loading = true,
-                        )
-                    }
+                    ShizukuStatus.Connecting ->
+                        item(key = "connecting") {
+                            OnboardingCard(
+                                icon = Icons.Rounded.Tune,
+                                title = stringResource(R.string.connecting_title),
+                                body = stringResource(R.string.connecting_body),
+                                loading = true,
+                            )
+                        }
 
-                    ShizukuStatus.NotInstalled -> item(key = "not-installed") {
-                        OnboardingCard(
-                            icon = Icons.Rounded.Download,
-                            title = stringResource(R.string.not_installed_title),
-                            body = stringResource(R.string.not_installed_body),
-                            primaryLabel = stringResource(R.string.action_download_shizuku),
-                            onPrimary = onOpenDownload,
-                            secondaryLabel = stringResource(R.string.action_open_guide),
-                            onSecondary = onOpenGuide,
-                        )
-                    }
+                    ShizukuStatus.NotInstalled ->
+                        item(key = "not-installed") {
+                            OnboardingCard(
+                                icon = Icons.Rounded.Download,
+                                title = stringResource(R.string.not_installed_title),
+                                body = stringResource(R.string.not_installed_body),
+                                primaryLabel = stringResource(R.string.action_download_shizuku),
+                                onPrimary = onOpenDownload,
+                                secondaryLabel = stringResource(R.string.action_open_guide),
+                                onSecondary = onOpenGuide,
+                            )
+                        }
 
-                    ShizukuStatus.NotRunning -> item(key = "not-running") {
-                        OnboardingCard(
-                            icon = Icons.Rounded.PlayArrow,
-                            title = stringResource(R.string.not_running_title),
-                            body = stringResource(R.string.not_running_body),
-                            primaryLabel = stringResource(R.string.action_open_shizuku),
-                            onPrimary = onOpenShizuku,
-                            secondaryLabel = stringResource(R.string.action_i_started_it),
-                            onSecondary = onRefresh,
-                        )
-                    }
+                    ShizukuStatus.NotRunning ->
+                        item(key = "not-running") {
+                            OnboardingCard(
+                                icon = Icons.Rounded.PlayArrow,
+                                title = stringResource(R.string.not_running_title),
+                                body = stringResource(R.string.not_running_body),
+                                primaryLabel = stringResource(R.string.action_open_shizuku),
+                                onPrimary = onOpenShizuku,
+                                secondaryLabel = stringResource(R.string.action_i_started_it),
+                                onSecondary = onRefresh,
+                            )
+                        }
 
-                    is ShizukuStatus.PermissionRequired -> item(key = "permission") {
-                        OnboardingCard(
-                            icon = Icons.Rounded.Lock,
-                            title = stringResource(R.string.permission_title),
-                            body = stringResource(R.string.permission_body) +
-                                if (connection.wasDenied) {
-                                    "\n\n" + stringResource(R.string.permission_denied)
-                                } else {
-                                    ""
-                                },
-                            primaryLabel = stringResource(R.string.action_grant_access),
-                            onPrimary = onRequestPermission,
-                        )
-                    }
+                    is ShizukuStatus.PermissionRequired ->
+                        item(key = "permission") {
+                            OnboardingCard(
+                                icon = Icons.Rounded.Lock,
+                                title = stringResource(R.string.permission_title),
+                                body =
+                                    stringResource(R.string.permission_body) +
+                                        if (connection.wasDenied) {
+                                            "\n\n" + stringResource(R.string.permission_denied)
+                                        } else {
+                                            ""
+                                        },
+                                primaryLabel = stringResource(R.string.action_grant_access),
+                                onPrimary = onRequestPermission,
+                            )
+                        }
 
-                    is ShizukuStatus.Error -> item(key = "error") {
-                        OnboardingCard(
-                            icon = Icons.Rounded.ErrorOutline,
-                            title = stringResource(R.string.error_title),
-                            body = connection.message.ifBlank {
-                                stringResource(R.string.error_service)
-                            },
-                            tint = MaterialTheme.colorScheme.error,
-                            primaryLabel = stringResource(R.string.action_retry),
-                            onPrimary = onRefresh,
-                        )
-                    }
+                    is ShizukuStatus.Error ->
+                        item(key = "error") {
+                            OnboardingCard(
+                                icon = Icons.Rounded.ErrorOutline,
+                                title = stringResource(R.string.error_title),
+                                body =
+                                    connection.message.ifBlank {
+                                        stringResource(R.string.error_service)
+                                    },
+                                tint = MaterialTheme.colorScheme.error,
+                                primaryLabel = stringResource(R.string.action_retry),
+                                onPrimary = onRefresh,
+                            )
+                        }
 
                     is ShizukuStatus.Connected -> Unit
                 }
@@ -316,19 +321,18 @@ fun VolumeMixerScreen(
                             key = { app -> app.uid },
                         ) { app ->
                             AppAudioCard(
-                            app = app,
-                            onVolumeChanged = { value -> onVolumeChanged(app.uid, value) },
-                            onToggleMute = { onToggleMute(app.uid) },
-                            onChooseOutput = { routeTargetUid = app.uid },
-                            onClearRoute = { onClearRoute(app.uid) },
+                                app = app,
+                                onVolumeChanged = { value -> onVolumeChanged(app.uid, value) },
+                                onToggleMute = { onToggleMute(app.uid) },
+                                onChooseOutput = { routeTargetUid = app.uid },
+                                onClearRoute = { onClearRoute(app.uid) },
+                                onRestart = { onRestartRoute(app.uid) },
                             )
                         }
                     }
                 }
 
-                item(key = "footer") {
-                    FooterCard(onShowRouting = { showRoutingSheet = true })
-                }
+                item(key = "footer") { FooterCard(onShowRouting = { showRoutingSheet = true }) }
             }
         }
 
@@ -366,17 +370,15 @@ fun VolumeMixerScreen(
             onCopyDiagnostics = {
                 clipboard.setText(AnnotatedString(state.diagnostics))
                 Toast.makeText(
-                    context,
-                    context.getString(R.string.about_copied),
-                    Toast.LENGTH_SHORT,
-                ).show()
+                        context,
+                        context.getString(R.string.about_copied),
+                        Toast.LENGTH_SHORT,
+                    )
+                    .show()
             },
-            onOpenSource = {
-                runCatching { uriHandler.openUri(sourceUrl) }
-            },
+            onOpenSource = { runCatching { uriHandler.openUri(sourceUrl) } },
         )
     }
-
 }
 
 @Composable
@@ -386,11 +388,11 @@ private fun HeroHeader(onAbout: () -> Unit) {
         horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
         Box(
-            modifier = Modifier
-                .size(58.dp)
-                .shadow(10.dp, RoundedCornerShape(18.dp))
-                .clip(RoundedCornerShape(18.dp))
-                .background(MaterialTheme.colorScheme.primary),
+            modifier =
+                Modifier.size(58.dp)
+                    .shadow(10.dp, RoundedCornerShape(18.dp))
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(MaterialTheme.colorScheme.primary),
             contentAlignment = Alignment.Center,
         ) {
             Image(
@@ -431,37 +433,44 @@ private fun HeroHeader(onAbout: () -> Unit) {
 @Composable
 private fun StatusPill(status: ShizukuStatus) {
     val green = if (isSystemInDarkTheme()) PlayingGreenDark else PlayingGreenLight
-    val label = when (status) {
-        ShizukuStatus.Checking -> stringResource(R.string.status_checking)
-        ShizukuStatus.NotInstalled -> stringResource(R.string.status_not_installed)
-        ShizukuStatus.NotRunning -> stringResource(R.string.status_not_running)
-        is ShizukuStatus.PermissionRequired -> stringResource(R.string.status_permission_required)
-        ShizukuStatus.Connecting -> stringResource(R.string.status_connecting)
-        is ShizukuStatus.Connected -> stringResource(
-            if (status.uid == 0) R.string.status_uid_root else R.string.status_uid_shell,
-            status.uid,
-        )
-        is ShizukuStatus.Error -> stringResource(R.string.status_error)
-    }
-    val background = when (status) {
-        is ShizukuStatus.Connected -> MaterialTheme.colorScheme.primaryContainer
-        is ShizukuStatus.PermissionRequired -> MaterialTheme.colorScheme.tertiaryContainer
-        is ShizukuStatus.Error -> MaterialTheme.colorScheme.errorContainer
-        else -> MaterialTheme.colorScheme.surfaceContainerHigh
-    }
-    val foreground = when (status) {
-        is ShizukuStatus.Connected -> MaterialTheme.colorScheme.onPrimaryContainer
-        is ShizukuStatus.PermissionRequired -> MaterialTheme.colorScheme.onTertiaryContainer
-        is ShizukuStatus.Error -> MaterialTheme.colorScheme.onErrorContainer
-        else -> MaterialTheme.colorScheme.onSurfaceVariant
-    }
-    val dotColor = when (status) {
-        is ShizukuStatus.Connected -> green
-        is ShizukuStatus.PermissionRequired -> MaterialTheme.colorScheme.tertiary
-        is ShizukuStatus.Error, ShizukuStatus.NotInstalled, ShizukuStatus.NotRunning ->
-            MaterialTheme.colorScheme.error
-        else -> MaterialTheme.colorScheme.primary
-    }
+    val label =
+        when (status) {
+            ShizukuStatus.Checking -> stringResource(R.string.status_checking)
+            ShizukuStatus.NotInstalled -> stringResource(R.string.status_not_installed)
+            ShizukuStatus.NotRunning -> stringResource(R.string.status_not_running)
+            is ShizukuStatus.PermissionRequired ->
+                stringResource(R.string.status_permission_required)
+            ShizukuStatus.Connecting -> stringResource(R.string.status_connecting)
+            is ShizukuStatus.Connected ->
+                stringResource(
+                    if (status.uid == 0) R.string.status_uid_root else R.string.status_uid_shell,
+                    status.uid,
+                )
+            is ShizukuStatus.Error -> stringResource(R.string.status_error)
+        }
+    val background =
+        when (status) {
+            is ShizukuStatus.Connected -> MaterialTheme.colorScheme.primaryContainer
+            is ShizukuStatus.PermissionRequired -> MaterialTheme.colorScheme.tertiaryContainer
+            is ShizukuStatus.Error -> MaterialTheme.colorScheme.errorContainer
+            else -> MaterialTheme.colorScheme.surfaceContainerHigh
+        }
+    val foreground =
+        when (status) {
+            is ShizukuStatus.Connected -> MaterialTheme.colorScheme.onPrimaryContainer
+            is ShizukuStatus.PermissionRequired -> MaterialTheme.colorScheme.onTertiaryContainer
+            is ShizukuStatus.Error -> MaterialTheme.colorScheme.onErrorContainer
+            else -> MaterialTheme.colorScheme.onSurfaceVariant
+        }
+    val dotColor =
+        when (status) {
+            is ShizukuStatus.Connected -> green
+            is ShizukuStatus.PermissionRequired -> MaterialTheme.colorScheme.tertiary
+            is ShizukuStatus.Error,
+            ShizukuStatus.NotInstalled,
+            ShizukuStatus.NotRunning -> MaterialTheme.colorScheme.error
+            else -> MaterialTheme.colorScheme.primary
+        }
 
     Surface(
         color = background,
@@ -474,10 +483,7 @@ private fun StatusPill(status: ShizukuStatus) {
             horizontalArrangement = Arrangement.spacedBy(7.dp),
         ) {
             Box(
-                modifier = Modifier
-                    .size(7.dp)
-                    .clip(CircleShape)
-                    .background(dotColor),
+                modifier = Modifier.size(7.dp).clip(CircleShape).background(dotColor),
             )
             Text(
                 text = label,
@@ -502,13 +508,15 @@ private fun OnboardingCard(
 ) {
     Card(
         shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
-        border = BorderStroke(
-            1.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
-        ),
+        colors =
+            CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            ),
+        border =
+            BorderStroke(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+            ),
     ) {
         Column(modifier = Modifier.padding(20.dp)) {
             Row(
@@ -516,10 +524,8 @@ private fun OnboardingCard(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                        .background(tint.copy(alpha = 0.13f)),
+                    modifier =
+                        Modifier.size(44.dp).clip(CircleShape).background(tint.copy(alpha = 0.13f)),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (loading) {
@@ -642,6 +648,7 @@ private fun AppAudioCard(
     onToggleMute: () -> Unit,
     onChooseOutput: () -> Unit,
     onClearRoute: () -> Unit,
+    onRestart: () -> Unit,
 ) {
     val playingColor = if (isSystemInDarkTheme()) PlayingGreenDark else PlayingGreenLight
     val percent = (app.volume * 100f).roundToInt()
@@ -650,13 +657,15 @@ private fun AppAudioCard(
 
     Card(
         shape = shape,
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
-        border = BorderStroke(
-            1.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-        ),
+        colors =
+            CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            ),
+        border =
+            BorderStroke(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+            ),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -664,10 +673,10 @@ private fun AppAudioCard(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Box(
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainerHighest),
+                    modifier =
+                        Modifier.size(46.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(MaterialTheme.colorScheme.surfaceContainerHighest),
                     contentAlignment = Alignment.Center,
                 ) {
                     if (app.icon != null) {
@@ -700,21 +709,23 @@ private fun AppAudioCard(
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                     ) {
                         Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(
-                                    if (app.isPlaying) playingColor
-                                    else MaterialTheme.colorScheme.outline,
-                                ),
+                            modifier =
+                                Modifier.size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(
+                                        if (app.isPlaying) playingColor
+                                        else MaterialTheme.colorScheme.outline,
+                                    ),
                         )
                         Text(
-                            text = stringResource(
-                                if (app.isPlaying) R.string.playing else R.string.paused,
-                            ),
+                            text =
+                                stringResource(
+                                    if (app.isPlaying) R.string.playing else R.string.paused,
+                                ),
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (app.isPlaying) MaterialTheme.colorScheme.onSurfaceVariant
-                            else MaterialTheme.colorScheme.outline,
+                            color =
+                                if (app.isPlaying) MaterialTheme.colorScheme.onSurfaceVariant
+                                else MaterialTheme.colorScheme.outline,
                         )
                         Text(
                             text = "·",
@@ -722,11 +733,12 @@ private fun AppAudioCard(
                             color = MaterialTheme.colorScheme.outline,
                         )
                         Text(
-                            text = pluralStringResource(
-                                R.plurals.session_count,
-                                app.sessionCount,
-                                app.sessionCount,
-                            ),
+                            text =
+                                pluralStringResource(
+                                    R.plurals.session_count,
+                                    app.sessionCount,
+                                    app.sessionCount,
+                                ),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -751,17 +763,20 @@ private fun AppAudioCard(
                     onClick = onToggleMute,
                     enabled = app.volumeControllable,
                     modifier = Modifier.size(40.dp),
-                    colors = IconButtonDefaults.filledTonalIconButtonColors(
-                        containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
-                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    ),
+                    colors =
+                        IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
                 ) {
                     Icon(
-                        imageVector = if (app.volume > 0.01f) Icons.AutoMirrored.Rounded.VolumeUp
-                        else Icons.AutoMirrored.Rounded.VolumeOff,
-                        contentDescription = stringResource(
-                            if (app.volume > 0.01f) R.string.mute else R.string.unmute,
-                        ),
+                        imageVector =
+                            if (app.volume > 0.01f) Icons.AutoMirrored.Rounded.VolumeUp
+                            else Icons.AutoMirrored.Rounded.VolumeOff,
+                        contentDescription =
+                            stringResource(
+                                if (app.volume > 0.01f) R.string.mute else R.string.unmute,
+                            ),
                         modifier = Modifier.size(20.dp),
                     )
                 }
@@ -770,18 +785,22 @@ private fun AppAudioCard(
                     value = app.volume,
                     onValueChange = onVolumeChanged,
                     enabled = app.volumeControllable,
-                    modifier = Modifier
-                        .weight(1f)
-                        .semantics { contentDescription = sliderDescription },
-                    colors = SliderDefaults.colors(
-                        thumbColor = MaterialTheme.colorScheme.primary,
-                        activeTrackColor = MaterialTheme.colorScheme.primary,
-                        inactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
-                        // Without a disabled inactive color the track turns red when muted.
-                        disabledActiveTrackColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
-                        disabledInactiveTrackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
-                        disabledThumbColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
-                    ),
+                    modifier =
+                        Modifier.weight(1f).semantics { contentDescription = sliderDescription },
+                    colors =
+                        SliderDefaults.colors(
+                            thumbColor = MaterialTheme.colorScheme.primary,
+                            activeTrackColor = MaterialTheme.colorScheme.primary,
+                            inactiveTrackColor =
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+                            // Without a disabled inactive color the track turns red when muted.
+                            disabledActiveTrackColor =
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
+                            disabledInactiveTrackColor =
+                                MaterialTheme.colorScheme.onSurface.copy(alpha = 0.12f),
+                            disabledThumbColor =
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
+                        ),
                 )
             }
 
@@ -792,33 +811,43 @@ private fun AppAudioCard(
                 AssistChip(
                     onClick = onChooseOutput,
                     label = {
-                            Text(
-                                text = app.route?.targetDeviceName?.takeIf { it.isNotBlank() }
-                                    ?: app.outputName.ifBlank { stringResource(R.string.output_unknown) },
-                                style = MaterialTheme.typography.labelMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
+                        Text(
+                            text =
+                                app.route?.targetDeviceName?.takeIf { it.isNotBlank() }
+                                    ?: app.outputName.ifBlank {
+                                        stringResource(R.string.output_unknown)
+                                    },
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     },
                     leadingIcon = {
                         Icon(
-                            imageVector = if (app.route != null) Icons.Rounded.SpeakerGroup else outputIcon(app.outputType),
+                            imageVector =
+                                if (app.route != null) Icons.Rounded.SpeakerGroup
+                                else outputIcon(app.outputType),
                             contentDescription = null,
                             modifier = Modifier.size(16.dp),
                         )
                     },
                     shape = CircleShape,
-                    border = BorderStroke(
-                        1.dp,
-                        if (app.route != null) MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
-                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                    ),
-                    colors = AssistChipDefaults.assistChipColors(
-                        containerColor = if (app.route != null) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
-                        else Color.Transparent,
-                        labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        leadingIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                    ),
+                    border =
+                        BorderStroke(
+                            1.dp,
+                            if (app.route != null)
+                                MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                        ),
+                    colors =
+                        AssistChipDefaults.assistChipColors(
+                            containerColor =
+                                if (app.route != null)
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.5f)
+                                else Color.Transparent,
+                            labelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                            leadingIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        ),
                     modifier = Modifier.widthIn(max = 230.dp),
                 )
                 if (app.route != null) {
@@ -844,20 +873,43 @@ private fun AppAudioCard(
 
             val route = app.route
             if (route != null) {
-                Text(
-                    text = when (route.state) {
-                        RouteStatusInfo.STATE_ACTIVE -> stringResource(R.string.route_state_active, route.targetDeviceName)
-                        RouteStatusInfo.STATE_PENDING_MEDIA -> stringResource(R.string.route_state_pending, route.targetDeviceName)
-                        RouteStatusInfo.STATE_FAILED -> stringResource(R.string.route_state_failed, route.note)
-                        else -> route.note
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (route.state == RouteStatusInfo.STATE_FAILED) MaterialTheme.colorScheme.error
-                    else MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text =
+                            when (route.state) {
+                            RouteStatusInfo.STATE_ACTIVE ->
+                            stringResource(R.string.route_state_active, route.targetDeviceName)
+                            RouteStatusInfo.STATE_PENDING_MEDIA ->
+                            stringResource(R.string.route_state_pending, route.targetDeviceName)
+                            RouteStatusInfo.STATE_FAILED ->
+                            stringResource(R.string.route_state_failed, route.note)
+                            else -> route.note
+                            },
+                        style = MaterialTheme.typography.labelSmall,
+                        color =
+                            if (route.state == RouteStatusInfo.STATE_FAILED) {
+                            MaterialTheme.colorScheme.error
+                            } else {
+                            MaterialTheme.colorScheme.primary
+                            },
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
+                    if (route.needsRestart) {
+                        TextButton(
+                            onClick = onRestart,
+                            contentPadding = PaddingValues(start = 8.dp, end = 0.dp),
+                        ) {
+                            Text(
+                            text = stringResource(R.string.route_restart_action),
+                            style = MaterialTheme.typography.labelMedium,
+                            )
+                        }
+                    }
+                }
             }
-
         }
     }
 }
@@ -890,23 +942,25 @@ private fun LoadingCard() {
 private fun EmptyState() {
     Card(
         shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
-        border = BorderStroke(
-            1.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-        ),
+        colors =
+            CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            ),
+        border =
+            BorderStroke(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+            ),
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 30.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Box(
-                modifier = Modifier
-                    .size(62.dp)
-                    .clip(CircleShape)
-                    .background(MaterialTheme.colorScheme.primaryContainer),
+                modifier =
+                    Modifier.size(62.dp)
+                        .clip(CircleShape)
+                        .background(MaterialTheme.colorScheme.primaryContainer),
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(
@@ -940,7 +994,9 @@ private fun ErrorBanner(message: String, onDismiss: () -> Unit) {
         contentColor = MaterialTheme.colorScheme.onErrorContainer,
     ) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(start = 16.dp, top = 14.dp, end = 6.dp, bottom = 14.dp),
+            modifier =
+                Modifier.fillMaxWidth()
+                    .padding(start = 16.dp, top = 14.dp, end = 6.dp, bottom = 14.dp),
             horizontalArrangement = Arrangement.spacedBy(11.dp),
             verticalAlignment = Alignment.Top,
         ) {
@@ -978,13 +1034,15 @@ private fun ErrorBanner(message: String, onDismiss: () -> Unit) {
 private fun FooterCard(onShowRouting: () -> Unit) {
     Card(
         shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
-        border = BorderStroke(
-            1.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-        ),
+        colors =
+            CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            ),
+        border =
+            BorderStroke(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+            ),
     ) {
         Column(modifier = Modifier.padding(18.dp)) {
             Row(
@@ -1064,12 +1122,12 @@ private fun RoutingSheet(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp)
-                .padding(bottom = 24.dp)
-                .navigationBarsPadding(),
+            modifier =
+                Modifier.fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 24.dp)
+                    .padding(bottom = 24.dp)
+                    .navigationBarsPadding(),
         ) {
             Surface(
                 shape = CircleShape,
@@ -1113,7 +1171,9 @@ private fun RoutingSheet(
                             color = MaterialTheme.colorScheme.surfaceContainerHigh,
                         ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
+                                modifier =
+                                    Modifier.fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(11.dp),
                             ) {
@@ -1194,9 +1254,7 @@ private fun AboutDialog(
         title = { Text(stringResource(R.string.about_title)) },
         text = {
             Column(
-                modifier = Modifier
-                    .heightIn(max = 430.dp)
-                    .verticalScroll(rememberScrollState()),
+                modifier = Modifier.heightIn(max = 430.dp).verticalScroll(rememberScrollState()),
             ) {
                 Text(
                     text = stringResource(R.string.about_version, version),
@@ -1238,14 +1296,14 @@ private fun AboutDialog(
                     ) {
                         Text(
                             text = diagnostics,
-                            modifier = Modifier
-                                .horizontalScroll(rememberScrollState())
-                                .padding(12.dp),
-                            style = MaterialTheme.typography.bodySmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                                fontSize = 10.sp,
-                                lineHeight = 15.sp,
-                            ),
+                            modifier =
+                                Modifier.horizontalScroll(rememberScrollState()).padding(12.dp),
+                            style =
+                                MaterialTheme.typography.bodySmall.copy(
+                                    fontFamily = FontFamily.Monospace,
+                                    fontSize = 10.sp,
+                                    lineHeight = 15.sp,
+                                ),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
                     }
@@ -1277,27 +1335,26 @@ private fun AboutDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.action_close))
-            }
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.action_close)) }
         },
     )
 }
 
-private fun outputIcon(type: Int): ImageVector = when (type) {
-    AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> Icons.Rounded.Speaker
-    AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> Icons.Rounded.PhoneAndroid
-    AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
-    AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
-    AudioDeviceInfo.TYPE_BLE_HEADSET,
-    AudioDeviceInfo.TYPE_BLE_SPEAKER -> Icons.Rounded.BluetoothAudio
-    AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
-    AudioDeviceInfo.TYPE_WIRED_HEADSET -> Icons.Rounded.Headphones
-    AudioDeviceInfo.TYPE_USB_DEVICE,
-    AudioDeviceInfo.TYPE_USB_HEADSET,
-    AudioDeviceInfo.TYPE_USB_ACCESSORY -> Icons.Rounded.Usb
-    AudioDeviceInfo.TYPE_HDMI,
-    AudioDeviceInfo.TYPE_HDMI_ARC,
-    AudioDeviceInfo.TYPE_HDMI_EARC -> Icons.Rounded.Tv
-    else -> Icons.AutoMirrored.Rounded.VolumeUp
-}
+private fun outputIcon(type: Int): ImageVector =
+    when (type) {
+        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> Icons.Rounded.Speaker
+        AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> Icons.Rounded.PhoneAndroid
+        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+        AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+        AudioDeviceInfo.TYPE_BLE_HEADSET,
+        AudioDeviceInfo.TYPE_BLE_SPEAKER -> Icons.Rounded.BluetoothAudio
+        AudioDeviceInfo.TYPE_WIRED_HEADPHONES,
+        AudioDeviceInfo.TYPE_WIRED_HEADSET -> Icons.Rounded.Headphones
+        AudioDeviceInfo.TYPE_USB_DEVICE,
+        AudioDeviceInfo.TYPE_USB_HEADSET,
+        AudioDeviceInfo.TYPE_USB_ACCESSORY -> Icons.Rounded.Usb
+        AudioDeviceInfo.TYPE_HDMI,
+        AudioDeviceInfo.TYPE_HDMI_ARC,
+        AudioDeviceInfo.TYPE_HDMI_EARC -> Icons.Rounded.Tv
+        else -> Icons.AutoMirrored.Rounded.VolumeUp
+    }

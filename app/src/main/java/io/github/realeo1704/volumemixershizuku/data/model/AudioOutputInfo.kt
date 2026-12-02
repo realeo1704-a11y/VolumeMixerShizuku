@@ -13,5 +13,6 @@ data class AudioOutputInfo(
     val address: String = "",
 ) : Parcelable {
     /** AudioDeviceInfo.TYPE_REMOTE_SUBMIX: the virtual submix used by audio policies. */
-    val isVirtual: Boolean get() = type == 25
+    val isVirtual: Boolean
+        get() = type == 25
 }

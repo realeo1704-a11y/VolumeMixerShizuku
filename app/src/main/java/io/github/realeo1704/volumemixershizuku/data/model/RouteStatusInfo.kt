@@ -6,9 +6,9 @@ import kotlinx.parcelize.Parcelize
 /**
  * Result of a per-app output routing request.
  *
- * [state] tells the UI whether the app is already pinned to [targetDeviceType], whether it
- * must start/restart playback for the framework to use the new device, or whether the
- * device simply cannot be targeted on this ROM.
+ * [state] tells the UI whether the app is already pinned to [targetDeviceType], whether it must
+ * start/restart playback for the framework to use the new device, or whether the device simply
+ * cannot be targeted on this ROM.
  */
 @Parcelize
 data class RouteStatusInfo(

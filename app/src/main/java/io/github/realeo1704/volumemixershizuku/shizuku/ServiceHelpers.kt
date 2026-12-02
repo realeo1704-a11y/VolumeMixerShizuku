@@ -16,19 +16,21 @@ internal fun Throwable.describeFailure(): String = buildString {
 
 internal fun buildDeviceAttributes(type: Int, address: String): AudioDeviceAttributes? =
     runCatching {
-        AudioDeviceAttributes::class.java
-            .getConstructor(Int::class.javaPrimitiveType, String::class.java)
-            .newInstance(type, address)
-    }.getOrNull()
+            AudioDeviceAttributes::class
+                .java
+                .getConstructor(Int::class.javaPrimitiveType, String::class.java)
+                .newInstance(type, address)
+        }
+        .getOrNull()
 
 /** Outputs a mix can actually be registered for; virtual/bus devices are excluded. */
-internal fun AudioDeviceInfo.isRoutableSink(): Boolean = !isSource &&
-    type != AudioDeviceInfo.TYPE_REMOTE_SUBMIX &&
-    type != AudioDeviceInfo.TYPE_TELEPHONY
+internal fun AudioDeviceInfo.isRoutableSink(): Boolean =
+    !isSource &&
+        type != AudioDeviceInfo.TYPE_REMOTE_SUBMIX &&
+        type != AudioDeviceInfo.TYPE_TELEPHONY
 
 internal fun AudioDeviceInfo.outputDisplayName(): String {
-    val product = productName?.toString()?.trim()
-        ?.takeUnless { it.isEmpty() || it == "null" }
+    val product = productName?.toString()?.trim()?.takeUnless { it.isEmpty() || it == "null" }
     return when (type) {
         AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> "Speaker"
         AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> "Earpiece"

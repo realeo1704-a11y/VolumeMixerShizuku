@@ -17,5 +17,10 @@ local.properties
 
 # Packaging
 *.apk
+
+# Scratch
+.tmp-tools/
+.tmp-oldblock.txt
+.tmp-notes*.md
 *.aab
 *.hprof

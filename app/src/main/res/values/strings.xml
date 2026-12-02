@@ -74,6 +74,7 @@
     <string name="back">Back</string>
     <string name="close">Close</string>
     <string name="route_clear">Unpin</string>
+    <string name="route_restart_action">Restart</string>
 
     <string name="simultaneous_title">Play two apps at once</string>
     <string name="simultaneous_on">Focus policy active</string>

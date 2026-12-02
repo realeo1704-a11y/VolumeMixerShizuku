@@ -51,75 +51,81 @@ class ShizukuController(private val context: Context) {
     private val clientToken = Binder()
 
     /** Local binder handed to the shell service so it can exit when this process dies. */
+    private val binderReceivedListener =
+        Shizuku.OnBinderReceivedListener { if (_service.value == null && !binding) refresh() }
 
-    private val binderReceivedListener = Shizuku.OnBinderReceivedListener {
-        if (_service.value == null && !binding) refresh()
-    }
-
-    private val binderDeadListener = Shizuku.OnBinderDeadListener {
-        bindTimeoutJob?.cancel()
-        binding = false
-        _service.value = null
-        _status.value = ShizukuStatus.NotRunning
-    }
-
-    private val permissionListener = Shizuku.OnRequestPermissionResultListener { code, result ->
-        if (code != REQUEST_CODE) return@OnRequestPermissionResultListener
-        if (result == PackageManager.PERMISSION_GRANTED) {
-            refresh()
-        } else {
-            _status.value = ShizukuStatus.PermissionRequired(wasDenied = true)
-        }
-    }
-
-    private val serviceConnection = object : ServiceConnection {
-        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
-            bindTimeoutJob?.cancel()
-            binding = false
-            if (binder == null) {
-                _status.value = ShizukuStatus.Error(appContext.getString(
-                    io.github.realeo1704.volumemixershizuku.R.string.error_bind
-                ))
-                return
-            }
-            val binderService = runCatching { IAudioMixerService.Stub.asInterface(binder) }
-                .getOrElse {
-                    Log.e(TAG, "Cannot cast UserService binder", it)
-                    _status.value = ShizukuStatus.Error(
-                        appContext.getString(io.github.realeo1704.volumemixershizuku.R.string.error_bind)
-                    )
-                    return
-                }
-        runCatching { binderService.attachClient(clientToken) }
-            .onFailure { Log.w(TAG, "attachClient failed", it) }
-            _service.value = binderService
-            val uid = runCatching { Shizuku.getUid() }.getOrDefault(-1)
-            val version = runCatching { Shizuku.getVersion() }.getOrDefault(-1)
-            _status.value = ShizukuStatus.Connected(uid, version)
-        }
-
-        override fun onServiceDisconnected(name: ComponentName?) {
+    private val binderDeadListener =
+        Shizuku.OnBinderDeadListener {
             bindTimeoutJob?.cancel()
             binding = false
             _service.value = null
-            _status.value = ShizukuStatus.Error(
-                appContext.getString(io.github.realeo1704.volumemixershizuku.R.string.error_service)
-            )
+            _status.value = ShizukuStatus.NotRunning
         }
-    }
 
-    private val userServiceArgs = Shizuku.UserServiceArgs(
-        ComponentName(appContext.packageName, AudioMixerUserService::class.java.name)
-    )
-        // Daemon mode: Shizuku keeps the shell process alive when this app process dies,
-        // which is what makes per-app routing and the focus policy survive leaving the
-        // app. Shizuku stops it on unbind, on a version change or when it restarts.
-        // The version below is the app versionCode: bumping it recycles a daemon that
-        // still runs code from an older install (the routes are restored from prefs).
-        .daemon(true)
-        .processNameSuffix("audio_mixer")
-        .debuggable(BuildConfig.DEBUG)
-        .version(BuildConfig.VERSION_CODE)
+    private val permissionListener =
+        Shizuku.OnRequestPermissionResultListener { code, result ->
+            if (code != REQUEST_CODE) return@OnRequestPermissionResultListener
+            if (result == PackageManager.PERMISSION_GRANTED) {
+                refresh()
+            } else {
+                _status.value = ShizukuStatus.PermissionRequired(wasDenied = true)
+            }
+        }
+
+    private val serviceConnection =
+        object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+                bindTimeoutJob?.cancel()
+                binding = false
+                if (binder == null) {
+                    _status.value =
+                        ShizukuStatus.Error(
+                            appContext.getString(
+                                io.github.realeo1704.volumemixershizuku.R.string.error_bind))
+                    return
+                }
+                val binderService =
+                    runCatching { IAudioMixerService.Stub.asInterface(binder) }
+                        .getOrElse {
+                            Log.e(TAG, "Cannot cast UserService binder", it)
+                            _status.value =
+                                ShizukuStatus.Error(
+                                    appContext.getString(
+                                        io.github.realeo1704.volumemixershizuku.R.string
+                                            .error_bind))
+                            return
+                        }
+                runCatching { binderService.attachClient(clientToken) }
+                    .onFailure { Log.w(TAG, "attachClient failed", it) }
+                _service.value = binderService
+                val uid = runCatching { Shizuku.getUid() }.getOrDefault(-1)
+                val version = runCatching { Shizuku.getVersion() }.getOrDefault(-1)
+                _status.value = ShizukuStatus.Connected(uid, version)
+            }
+
+            override fun onServiceDisconnected(name: ComponentName?) {
+                bindTimeoutJob?.cancel()
+                binding = false
+                _service.value = null
+                _status.value =
+                    ShizukuStatus.Error(
+                        appContext.getString(
+                            io.github.realeo1704.volumemixershizuku.R.string.error_service))
+            }
+        }
+
+    private val userServiceArgs =
+        Shizuku.UserServiceArgs(
+                ComponentName(appContext.packageName, AudioMixerUserService::class.java.name))
+            // Daemon mode: Shizuku keeps the shell process alive when this app process dies,
+            // which is what makes per-app routing and the focus policy survive leaving the
+            // app. Shizuku stops it on unbind, on a version change or when it restarts.
+            // The version below is the app versionCode: bumping it recycles a daemon that
+            // still runs code from an older install (the routes are restored from prefs).
+            .daemon(true)
+            .processNameSuffix("audio_mixer")
+            .debuggable(BuildConfig.DEBUG)
+            .version(BuildConfig.VERSION_CODE)
 
     init {
         runCatching { Shizuku.addBinderReceivedListenerSticky(binderReceivedListener) }
@@ -143,9 +149,9 @@ class ShizukuController(private val context: Context) {
             return
         }
 
-        val granted = runCatching {
-            Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
-        }.getOrDefault(false)
+        val granted =
+            runCatching { Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED }
+                .getOrDefault(false)
         if (!granted) {
             _status.value = ShizukuStatus.PermissionRequired()
             return
@@ -171,8 +177,7 @@ class ShizukuController(private val context: Context) {
         val launchIntent = appContext.packageManager.getLaunchIntentForPackage(SHIZUKU_PACKAGE)
         if (launchIntent != null) {
             launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            runCatching { appContext.startActivity(launchIntent) }
-                .onFailure { openDownloadPage() }
+            runCatching { appContext.startActivity(launchIntent) }.onFailure { openDownloadPage() }
         } else {
             openDownloadPage()
         }
@@ -182,8 +187,7 @@ class ShizukuController(private val context: Context) {
         runCatching {
             appContext.startActivity(
                 Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/download/"))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }
 
@@ -191,15 +195,16 @@ class ShizukuController(private val context: Context) {
         runCatching {
             appContext.startActivity(
                 Intent(Intent.ACTION_VIEW, Uri.parse("https://shizuku.rikka.app/guide/setup/"))
-                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            )
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         }
     }
 
-    private fun isInstalled(): Boolean = runCatching {
-        appContext.packageManager.getPackageInfo(SHIZUKU_PACKAGE, 0)
-        true
-    }.getOrDefault(false)
+    private fun isInstalled(): Boolean =
+        runCatching {
+                appContext.packageManager.getPackageInfo(SHIZUKU_PACKAGE, 0)
+                true
+            }
+            .getOrDefault(false)
 
     private fun bindUserService() {
         binding = true
@@ -209,22 +214,25 @@ class ShizukuController(private val context: Context) {
         } catch (t: Throwable) {
             binding = false
             Log.e(TAG, "bindUserService failed", t)
-            _status.value = ShizukuStatus.Error(
-                appContext.getString(io.github.realeo1704.volumemixershizuku.R.string.error_bind)
-            )
+            _status.value =
+                ShizukuStatus.Error(
+                    appContext.getString(
+                        io.github.realeo1704.volumemixershizuku.R.string.error_bind))
             return
         }
 
         // Shizuku normally connects within a second. Keep the UI honest if the
         // app_process was killed by an OEM/root manager.
-        bindTimeoutJob = scope.launch {
-            delay(BIND_TIMEOUT_MS)
-            if (binding && _service.value == null) {
-                binding = false
-                _status.value = ShizukuStatus.Error(
-                    appContext.getString(io.github.realeo1704.volumemixershizuku.R.string.error_bind)
-                )
+        bindTimeoutJob =
+            scope.launch {
+                delay(BIND_TIMEOUT_MS)
+                if (binding && _service.value == null) {
+                    binding = false
+                    _status.value =
+                        ShizukuStatus.Error(
+                            appContext.getString(
+                                io.github.realeo1704.volumemixershizuku.R.string.error_bind))
+                }
             }
-        }
     }
 }

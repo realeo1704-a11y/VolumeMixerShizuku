@@ -14,6 +14,9 @@ import android.media.AudioTrack
 import android.media.audiopolicy.AudioMix
 import android.media.audiopolicy.AudioMixingRule
 import android.media.audiopolicy.AudioPolicy
+import android.media.session.MediaController
+import android.media.session.MediaSessionManager
+import android.media.session.PlaybackState
 import android.os.Binder
 import android.os.Build
 import android.os.Handler
@@ -26,15 +29,16 @@ import io.github.realeo1704.volumemixershizuku.IAudioMixerService
 import io.github.realeo1704.volumemixershizuku.data.model.AudioOutputInfo
 import io.github.realeo1704.volumemixershizuku.data.model.AudioSessionInfo
 import io.github.realeo1704.volumemixershizuku.data.model.RouteStatusInfo
-import org.lsposed.hiddenapibypass.HiddenApiBypass
 import java.lang.reflect.Method
+import java.util.concurrent.TimeUnit
+import org.lsposed.hiddenapibypass.HiddenApiBypass
 
 /**
- * Runs inside Shizuku as UID 2000 (shell). It deliberately has no Android Service
- * declaration: Shizuku loads this exact class through app_process and exposes its binder.
+ * Runs inside Shizuku as UID 2000 (shell). It deliberately has no Android Service declaration:
+ * Shizuku loads this exact class through app_process and exposes its binder.
  *
- * The first public constructor is the one used by recent Shizuku versions, which inject
- * a package Context. The no-arg fallback keeps compatibility with older Shizuku builds.
+ * The first public constructor is the one used by recent Shizuku versions, which inject a package
+ * Context. The no-arg fallback keeps compatibility with older Shizuku builds.
  */
 @SuppressLint("PrivateApi", "DiscouragedPrivateApi")
 class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixerService.Stub() {
@@ -53,8 +57,8 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
     private val playedPlayers = HashSet<Int>()
 
     /**
-     * UID -> "type/address" of the output chosen by the user. The address matters: two
-     * Bluetooth sinks share TYPE_BLUETOOTH_A2DP and must stay distinguishable.
+     * UID -> "type/address" of the output chosen by the user. The address matters: two Bluetooth
+     * sinks share TYPE_BLUETOOTH_A2DP and must stay distinguishable.
      */
     private val routeByUid = LinkedHashMap<Int, String>()
     private val routeAppliers = HashMap<Int, UidRouteApplier>()
@@ -83,10 +87,10 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
     /**
      * The app hands over a binder that dies with it.
      *
-     * The service runs in Shizuku daemon mode, so losing that binder must not tear the
-     * audio state down: routes and the focus policy keep working while the user listens
-     * in another app. The process stops by itself only when the app is gone and nothing
-     * is pinned, or when Shizuku unbinds it.
+     * The service runs in Shizuku daemon mode, so losing that binder must not tear the audio state
+     * down: routes and the focus policy keep working while the user listens in another app. The
+     * process stops by itself only when the app is gone and nothing is pinned, or when Shizuku
+     * unbinds it.
      */
     @Synchronized
     override fun attachClient(token: IBinder?) {
@@ -98,11 +102,14 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
         if (clientToken === token) return
         clientToken = token
         runCatching {
-            token.linkToDeath({
-                Log.i(TAG, "Client died, keeping routes alive")
-                onClientGone()
-            }, 0)
-        }.onFailure { Log.w(TAG, "Cannot watch the client binder", it) }
+                token.linkToDeath(
+                    {
+                        Log.i(TAG, "Client died, keeping routes alive")
+                        onClientGone()
+                    },
+                    0)
+            }
+            .onFailure { Log.w(TAG, "Cannot watch the client binder", it) }
     }
 
     @Synchronized
@@ -129,11 +136,12 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
     @Synchronized
     private fun shutdown() {
         runCatching {
-            routeAppliers.values.forEach { it.release() }
-            routeAppliers.clear()
-            routingPolicy?.let { runCatching { unregisterPolicy(it) } }
-            focusPolicy?.let { runCatching { unregisterPolicy(it) } }
-        }.onFailure { Log.w(TAG, "Cleanup failed", it) }
+                routeAppliers.values.forEach { it.release() }
+                routeAppliers.clear()
+                routingPolicy?.let { runCatching { unregisterPolicy(it) } }
+                focusPolicy?.let { runCatching { unregisterPolicy(it) } }
+            }
+            .onFailure { Log.w(TAG, "Cleanup failed", it) }
         Runtime.getRuntime().halt(0)
     }
 
@@ -144,15 +152,19 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
     @Synchronized
     override fun getSessions(): List<AudioSessionInfo> {
         enforceCaller()
-        val configs = try {
-            audioManager.activePlaybackConfigurations
-        } catch (t: Throwable) {
-            throw IllegalStateException("AudioService playback query failed: ${t.describeFailure()}", t)
-        }
+        val configs =
+            try {
+                audioManager.activePlaybackConfigurations
+            } catch (t: Throwable) {
+                throw IllegalStateException(
+                    "AudioService playback query failed: ${t.describeFailure()}", t)
+            }
 
-        val outputs = runCatching {
-            audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).associateBy { it.id }
-        }.getOrDefault(emptyMap())
+        val outputs =
+            runCatching {
+                    audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).associateBy { it.id }
+                }
+                .getOrDefault(emptyMap())
 
         val sessions = ArrayList<AudioSessionInfo>(configs.size)
         for (config in configs) {
@@ -167,7 +179,8 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
             val isPlaying = playerState == PLAYER_STATE_STARTED
             if (isPlaying) playedPlayers += playerId
             // Idle/stopped players are leftovers. Keep paused only after actual playback.
-            if (!isPlaying && (playerState != PLAYER_STATE_PAUSED || playerId !in playedPlayers)) continue
+            if (!isPlaying && (playerState != PLAYER_STATE_PAUSED || playerId !in playedPlayers))
+                continue
 
             val pid = config.callInt("getClientPid", "mClientPid")
             val targetVolume = volumeByUid[uid] ?: DEFAULT_VOLUME
@@ -183,22 +196,21 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
             }
 
             val device = config.deviceDetails(outputs)
-            val packageName = packageManager.getPackagesForUid(uid)
-                ?.firstOrNull()
-                ?: "uid:$uid"
+            val packageName = packageManager.getPackagesForUid(uid)?.firstOrNull() ?: "uid:$uid"
 
-            sessions += AudioSessionInfo(
-            isOwnProcess = uid == Process.myUid(),
-                uid = uid,
-                pid = pid,
-                playerId = playerId,
-                packageName = packageName,
-                playerState = playerState,
-                deviceId = device.first,
-                deviceName = device.second,
-                isPlaying = isPlaying,
-                volumeControllable = controllable,
-            )
+            sessions +=
+                AudioSessionInfo(
+                    isOwnProcess = uid == Process.myUid(),
+                    uid = uid,
+                    pid = pid,
+                    playerId = playerId,
+                    packageName = packageName,
+                    playerState = playerState,
+                    deviceId = device.first,
+                    deviceName = device.second,
+                    isPlaying = isPlaying,
+                    volumeControllable = controllable,
+                )
         }
         return sessions
     }
@@ -214,8 +226,8 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
             val configs = audioManager.activePlaybackConfigurations
             for (config in configs) {
                 if (config.callInt("getClientUid", "mClientUid") != uid) continue
-            // The service's own silent route tracks must never be touched.
-            if (uid == Process.myUid()) continue
+                // The service's own silent route tracks must never be touched.
+                if (uid == Process.myUid()) continue
                 val playerId = config.callInt("getPlayerInterfaceId", "mPlayerIId")
                 val proxy = config.callNoArg("getPlayerProxy") ?: continue
                 if (setProxyVolume(proxy, target)) {
@@ -224,7 +236,8 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
             }
         } catch (t: Throwable) {
             Log.w(TAG, "Could not apply volume for uid=$uid", t)
-            throw IllegalStateException("Volume update failed for UID $uid: ${t.describeFailure()}", t)
+            throw IllegalStateException(
+                "Volume update failed for UID $uid: ${t.describeFailure()}", t)
         }
     }
 
@@ -243,7 +256,8 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
     override fun getOutputs(): List<AudioOutputInfo> {
         enforceCaller()
         return try {
-            audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+            audioManager
+                .getDevices(AudioManager.GET_DEVICES_OUTPUTS)
                 // Only sinks a policy mix can host are routing targets: telephony, remote
                 // submix and echo reference devices cannot be moved by a uid affinity.
                 .filter { it.isRoutableSink() }
@@ -269,18 +283,17 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
     /**
      * Moves one app to another output device.
      *
-     * Two framework mechanisms are combined, both usable by the shell UID because it
-     * holds MODIFY_AUDIO_ROUTING:
+     * Two framework mechanisms are combined, both usable by the shell UID because it holds
+     * MODIFY_AUDIO_ROUTING:
+     * 1. A dynamic AudioPolicy exposing one re-rendering mix per output device, so that every
+     *    device is a valid target, plus AudioPolicy.setUidDeviceAffinity, the only per-UID routing
+     *    primitive of Android. The affinity works by excluding the UID from the mixes routed to the
+     *    other devices.
+     * 2. A dedicated AudioTrack whose preferred device is the selected output, so that the player
+     *    created while the affinity is active is bound to that device.
      *
-     * 1. A dynamic AudioPolicy exposing one re-rendering mix per output device, so that
-     *    every device is a valid target, plus AudioPolicy.setUidDeviceAffinity, the only
-     *    per-UID routing primitive of Android. The affinity works by excluding the UID
-     *    from the mixes routed to the other devices.
-     * 2. A dedicated AudioTrack whose preferred device is the selected output, so that
-     *    the player created while the affinity is active is bound to that device.
-     *
-     * The second player can only be created while the target app has no media player,
-     * which is why the UI asks the user to toggle playback before applying a route.
+     * The second player can only be created while the target app has no media player, which is why
+     * the UI asks the user to toggle playback before applying a route.
      */
     @Synchronized
     override fun setUidRoute(
@@ -293,11 +306,12 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
         require(uid > 0) { "Invalid UID" }
         require(uid != Process.myUid()) { "The shell service cannot route itself" }
 
-        val device = findOutput(deviceType, deviceAddress.orEmpty())
-            ?: return run {
-                Log.w(TAG, "Output $deviceType/$deviceAddress is not connected")
-                failedRoute(ROUTE_UNSUPPORTED, "Device $deviceType is not available")
-            }
+        val device =
+            findOutput(deviceType, deviceAddress.orEmpty())
+                ?: return run {
+                    Log.w(TAG, "Output $deviceType/$deviceAddress is not connected")
+                    failedRoute(ROUTE_UNSUPPORTED, "Device $deviceType is not available")
+                }
 
         val deviceKey = "${device.type}/${device.address}"
         val current = routeByUid[uid]
@@ -307,16 +321,19 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
         // rebuilt: this is what makes a Bluetooth speaker picked mid-session routable.
         // The rebuild re-registers every other app's affinity as well, so mixing two
         // routes on two outputs does not drop the first one.
-        val policy = ensureRoutingPolicy(force = (device.type to device.address) !in routingKeys)
-            ?: return failedRoute(ROUTE_UNSUPPORTED, lastRouteError ?: "Audio policy unavailable")
+        val policy =
+            ensureRoutingPolicy(force = (device.type to device.address) !in routingKeys)
+                ?: return failedRoute(
+                    ROUTE_UNSUPPORTED, lastRouteError ?: "Audio policy unavailable")
 
-        val applier = UidRouteApplier(
-            uid = uid,
-            device = device,
-            audioManager = audioManager,
-            initialPolicy = policy,
-            volume = volume.coerceIn(0f, 1f),
-        )
+        val applier =
+            UidRouteApplier(
+                uid = uid,
+                device = device,
+                audioManager = audioManager,
+                initialPolicy = policy,
+                volume = volume.coerceIn(0f, 1f),
+            )
         if (!applier.prepare(hasPlayer = hasMediaPlayer(uid))) {
             applier.release()
             return failedRoute(ROUTE_FAILED, applier.error ?: "Route preparation failed")
@@ -331,7 +348,12 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
         routeAppliers.remove(uid)?.release()
         routeAppliers[uid] = applier
         routeByUid[uid] = deviceKey
-        Log.i(TAG, "Route uid=$uid -> ${device.outputDisplayName()} (${device.type}/${device.address})")
+        // A player that is already running keeps its track: restart it so the output is
+        // picked up now instead of at the next manual pause/play.
+        val restarted = runCatching { restartPlayback(uid, useGlobalKeys = false) }.getOrDefault(false)
+        Log.i(
+            TAG,
+            "Route uid=$uid -> ${device.outputDisplayName()} (${device.type}/${device.address}) restarted=$restarted")
         Log.i(TAG, "Policy status after affinity: ${policy.status}")
         return describeRoute(uid)
     }
@@ -344,17 +366,40 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
         return describeRoute(uid)
     }
 
+    /**
+     * A route chosen while the app already has a player is only honoured by the *next*
+     * AudioTrack: pause, wait for the old track to disappear, play again. The app's own
+     * media session is used when it exposes one, otherwise the global media keys.
+     */
+    @Synchronized
+    override fun restartUidPlayback(uid: Int): RouteStatusInfo {
+        enforceCaller()
+        require(uid > 0) { "Invalid UID" }
+        val restarted = runCatching { restartPlayback(uid, useGlobalKeys = true) }.getOrDefault(false)
+        Log.i(TAG, "Restart playback uid=$uid -> $restarted")
+        val status = describeRoute(uid)
+        return if (restarted) {
+            status
+        } else {
+            status.copy(note = "Avvia la riproduzione nell'app e riprova")
+        }
+    }
+
     @Synchronized
     override fun getRouteStatus(): List<RouteStatusInfo> {
         enforceCaller()
-        val configs = runCatching { audioManager.activePlaybackConfigurations }.getOrNull() ?: emptyList()
-        val mediaUids = configs.mapNotNull {
-            if (!it.isMediaPlayback()) {
-                null
-            } else {
-                it.callInt("getClientUid", "mClientUid").takeIf { id -> id > 0 }
-            }
-        }.toSet()
+        val configs =
+            runCatching { audioManager.activePlaybackConfigurations }.getOrNull() ?: emptyList()
+        val mediaUids =
+            configs
+                .mapNotNull {
+                    if (!it.isMediaPlayback()) {
+                        null
+                    } else {
+                        it.callInt("getClientUid", "mClientUid").takeIf { id -> id > 0 }
+                    }
+                }
+                .toSet()
         lastMediaOutput = currentMediaOutput()
 
         return routeByUid.keys.sorted().map { describeRoute(it) }
@@ -367,9 +412,10 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
             val policy = focusPolicy ?: return "Focus policy was not active"
             focusPolicy = null
             return runCatching {
-                unregisterPolicy(policy)
-                "Focus policy unregistered"
-            }.getOrElse { "Unregister failed: ${it.describeFailure()}" }
+                    unregisterPolicy(policy)
+                    "Focus policy unregistered"
+                }
+                .getOrElse { "Unregister failed: ${it.describeFailure()}" }
         }
         if (focusPolicy != null) return "Focus policy already active"
 
@@ -390,13 +436,14 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
     /**
      * Calls a hidden instance method of AudioManager by name.
      *
-     * The method is located by name and arity instead of by exact descriptor: OEM ROMs
-     * occasionally change or remove the trailing AudioPolicy parameter, and a name-based
-     * lookup keeps working as long as one overload accepts the same argument count.
+     * The method is located by name and arity instead of by exact descriptor: OEM ROMs occasionally
+     * change or remove the trailing AudioPolicy parameter, and a name-based lookup keeps working as
+     * long as one overload accepts the same argument count.
      */
     private fun callHidden(name: String, receiver: Any, vararg args: Any?): Any? {
-        val method = findHidden(receiver.javaClass, name, args.size)
-            ?: throw NoSuchMethodException("AudioManager.$name/$" + "{args.size}")
+        val method =
+            findHidden(receiver.javaClass, name, args.size)
+                ?: throw NoSuchMethodException("AudioManager.$name/$" + "{args.size}")
         method.isAccessible = true
         return method.invoke(receiver, *args)
     }
@@ -406,11 +453,14 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
         while (current != null) {
             current.declaredMethods
                 .firstOrNull { it.name == name && it.parameterTypes.size == arity }
-                ?.let { return it }
+                ?.let {
+                    return it
+                }
             current = current.superclass
         }
         return null
     }
+
     // ---------------------------------------------------------------------
     // Routing helpers
     // ---------------------------------------------------------------------
@@ -420,17 +470,90 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
     /** (type, address) of every sink the current policy holds a mix for. */
     private var routingKeys: Set<Pair<Int, String>> = emptySet()
 
+    /**
+     * Pauses and resumes the app so it drops the current AudioTrack and creates a new
+     * one: a route is honoured only by the player that starts *after* it is applied.
+     *
+     * The app's own media session is targeted when the shell process can build a
+     * MediaSessionManager. When it cannot (the process has no framework bootstrap),
+     * `cmd media_session` is used instead, which acts on the session the system deems
+     * active: safe for the manual button, and for the automatic case only when the app
+     * is the only one playing.
+     */
+    private fun restartPlayback(uid: Int, useGlobalKeys: Boolean): Boolean {
+        val controllers = runCatching { playingControllers(uid) }.getOrNull().orEmpty()
+        if (controllers.isNotEmpty()) {
+            controllers.forEach { controller ->
+                runCatching { controller.transportControls.pause() }
+            }
+            Thread.sleep(TRACK_REBUILD_DELAY_MS)
+            controllers.forEach { controller ->
+                runCatching { controller.transportControls.play() }
+            }
+            return true
+        }
+        if (!useGlobalKeys && !isSolePlayer(uid)) return false
+        if (!dispatchShellMediaKey("pause")) return false
+        Thread.sleep(TRACK_REBUILD_DELAY_MS)
+        dispatchShellMediaKey("play")
+        return true
+    }
+
+    /**
+     * Playing sessions owned by the packages of [uid]. `getActiveSessions(null)` needs
+     * MEDIA_CONTENT_CONTROL, which the shell UID holds. The MediaSessionManager itself
+     * cannot always be built in a Shizuku process: callers fall back to the shell command.
+     */
+    private fun playingControllers(uid: Int): List<MediaController> {
+        val manager =
+            context.getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager
+                ?: return emptyList()
+        val packages = packageManager.getPackagesForUid(uid)?.toSet().orEmpty()
+        if (packages.isEmpty()) return emptyList()
+        return manager.getActiveSessions(null).filter { controller ->
+            controller.packageName in packages &&
+                controller.playbackState?.state == PlaybackState.STATE_PLAYING
+        }
+    }
+    /** True when [uid] is the only app with a media player that is running right now. */
+    private fun isSolePlayer(uid: Int): Boolean {
+        val configs =
+            runCatching { audioManager.activePlaybackConfigurations }.getOrNull() ?: return false
+        val playing =
+            configs.filter { config ->
+                config.isMediaPlayback() &&
+                    config.callInt("getPlayerState", "mPlayerState") == PLAYER_STATE_STARTED
+            }
+        return playing.size == 1 && playing.first().callInt("getClientUid", "mClientUid") == uid
+    }
+
+    /** Media keys through the shell command: no framework bootstrap required. */
+    private fun dispatchShellMediaKey(key: String): Boolean =
+        runCatching {
+                val process =
+                    ProcessBuilder("/system/bin/cmd", "media_session", "dispatch", key)
+                        .redirectErrorStream(true)
+                        .start()
+                process.waitFor(2, TimeUnit.SECONDS)
+                true
+            }
+            .onFailure { Log.w(TAG, "Media key $key failed", it) }
+            .getOrDefault(false)
+
     private fun findOutput(type: Int, address: String): AudioDeviceInfo? {
-        val devices = runCatching { audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }
-            .getOrDefault(emptyArray())
-        return devices.firstOrNull { it.isRoutableSink() && it.type == type && (address.isBlank() || it.address == address) }
-            ?: devices.firstOrNull { it.isRoutableSink() && it.type == type }
+        val devices =
+            runCatching { audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }
+                .getOrDefault(emptyArray())
+        return devices.firstOrNull {
+            it.isRoutableSink() && it.type == type && (address.isBlank() || it.address == address)
+        } ?: devices.firstOrNull { it.isRoutableSink() && it.type == type }
     }
 
     /** One re-rendering mix per output: Android only routes UIDs to devices served by a mix. */
     private fun ensureRoutingPolicy(force: Boolean = false): AudioPolicy? {
         val existing = routingPolicy
-        if (!force && existing != null && existing.status == AudioPolicy.POLICY_STATUS_REGISTERED) return existing
+        if (!force && existing != null && existing.status == AudioPolicy.POLICY_STATUS_REGISTERED)
+            return existing
         if (force && existing != null && existing.status == AudioPolicy.POLICY_STATUS_REGISTERED) {
             runCatching { unregisterPolicy(existing) }
                 .onFailure { Log.w(TAG, "Old routing policy could not be unregistered", it) }
@@ -438,64 +561,76 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
         routingPolicy = null
         lastRouteError = null
 
-        val devices = runCatching { audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }
-            .getOrElse {
-                lastRouteError = "Output enumeration failed: ${it.describeFailure()}"
-                return null
-            }
-        val sinks = devices
-            .filter { it.isRoutableSink() }
-            .distinctBy { it.type to it.address }
-            .sortedBy { it.id }
-            .take(MAX_ROUTABLE_DEVICES)
+        val devices =
+            runCatching { audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS) }
+                .getOrElse {
+                    lastRouteError = "Output enumeration failed: ${it.describeFailure()}"
+                    return null
+                }
+        val sinks =
+            devices
+                .filter { it.isRoutableSink() }
+                .distinctBy { it.type to it.address }
+                .sortedBy { it.id }
+                .take(MAX_ROUTABLE_DEVICES)
         if (sinks.isEmpty()) {
             lastRouteError = "No routable output advertised by the audio HAL"
             return null
         }
 
-        val mixes = sinks.mapNotNull { device ->
-            runCatching {
-                val ruleBuilder = AudioMixingRule.Builder()
-                val mediaAttributes = AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_MEDIA)
-                    .build()
-                ruleBuilder.addRule(mediaAttributes, AudioMixingRule.RULE_MATCH_ATTRIBUTE_USAGE)
-                val gameAttributes = AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_GAME)
-                    .build()
-                ruleBuilder.addRule(gameAttributes, AudioMixingRule.RULE_MATCH_ATTRIBUTE_USAGE)
-                val mixingRule = ruleBuilder.build()
-                val format = AudioFormat.Builder()
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setSampleRate(MIX_SAMPLE_RATE)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
-                    .build()
-                val mixBuilder = AudioMix.Builder(mixingRule)
-                mixBuilder.setFormat(format)
-                mixBuilder.setRouteFlags(AudioMix.ROUTE_FLAG_RENDER)
-                mixBuilder.setDevice(device)
-                mixBuilder.build()
-            }.onFailure { Log.w(TAG, "Mix for ${device.outputDisplayName()} not supported", it) }.getOrNull()
-        }
+        val mixes =
+            sinks.mapNotNull { device ->
+                runCatching {
+                        val ruleBuilder = AudioMixingRule.Builder()
+                        val mediaAttributes =
+                            AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).build()
+                        ruleBuilder.addRule(
+                            mediaAttributes, AudioMixingRule.RULE_MATCH_ATTRIBUTE_USAGE)
+                        val gameAttributes =
+                            AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_GAME).build()
+                        ruleBuilder.addRule(
+                            gameAttributes, AudioMixingRule.RULE_MATCH_ATTRIBUTE_USAGE)
+                        val mixingRule = ruleBuilder.build()
+                        val format =
+                            AudioFormat.Builder()
+                                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                                .setSampleRate(MIX_SAMPLE_RATE)
+                                .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
+                                .build()
+                        val mixBuilder = AudioMix.Builder(mixingRule)
+                        mixBuilder.setFormat(format)
+                        mixBuilder.setRouteFlags(AudioMix.ROUTE_FLAG_RENDER)
+                        mixBuilder.setDevice(device)
+                        mixBuilder.build()
+                    }
+                    .onFailure {
+                        Log.w(TAG, "Mix for ${device.outputDisplayName()} not supported", it)
+                    }
+                    .getOrNull()
+            }
         if (mixes.isEmpty()) {
             lastRouteError = "No output accepts a dynamic audio mix"
             return null
         }
 
-        val policy = runCatching {
-            val builder = AudioPolicy.Builder(context)
-            builder.setLooper(Looper.getMainLooper())
-            mixes.forEach { builder.addMix(it) }
-            builder.build()
-        }.getOrElse {
-            lastRouteError = "Policy build failed: ${it.describeFailure()}"
-            return null
-        }
+        val policy =
+            runCatching {
+                    val builder = AudioPolicy.Builder(context)
+                    builder.setLooper(Looper.getMainLooper())
+                    mixes.forEach { builder.addMix(it) }
+                    builder.build()
+                }
+                .getOrElse {
+                    lastRouteError = "Policy build failed: ${it.describeFailure()}"
+                    return null
+                }
 
-        val status = runCatching { registerPolicy(policy) }.getOrElse {
-            lastRouteError = "Policy registration failed: ${it.describeFailure()}"
-            return null
-        }
+        val status =
+            runCatching { registerPolicy(policy) }
+                .getOrElse {
+                    lastRouteError = "Policy registration failed: ${it.describeFailure()}"
+                    return null
+                }
         if (status != REGISTER_OK) {
             lastRouteError = "registerAudioPolicy returned $status"
             return null
@@ -513,20 +648,24 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
     private fun registerFocusPolicy(): String? {
         focusException = null
         val looper = Looper.getMainLooper()
-        val policy = runCatching {
-            val builder = AudioPolicy.Builder(context)
-            builder.setLooper(looper)
-            builder.setIsAudioFocusPolicy(true)
-            builder.setAudioPolicyFocusListener(AutoGrantFocusListener())
-            builder.build()
-        }.getOrElse {
-            focusException = "Focus policy build failed: ${it.describeFailure()}"
-            return focusException
-        }
-        val status = runCatching { registerPolicy(policy) }.getOrElse {
-            focusException = "Focus policy registration failed: ${it.describeFailure()}"
-            return focusException
-        }
+        val policy =
+            runCatching {
+                    val builder = AudioPolicy.Builder(context)
+                    builder.setLooper(looper)
+                    builder.setIsAudioFocusPolicy(true)
+                    builder.setAudioPolicyFocusListener(AutoGrantFocusListener())
+                    builder.build()
+                }
+                .getOrElse {
+                    focusException = "Focus policy build failed: ${it.describeFailure()}"
+                    return focusException
+                }
+        val status =
+            runCatching { registerPolicy(policy) }
+                .getOrElse {
+                    focusException = "Focus policy registration failed: ${it.describeFailure()}"
+                    return focusException
+                }
         if (status != REGISTER_OK) {
             focusException = "Focus policy rejected by AudioService ($status)"
             return focusException
@@ -538,55 +677,69 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
     }
 
     /** Output Android would pick for media right now, best effort and never throwing. */
-    private fun currentMediaOutput(): Pair<Int, String> = runCatching {
-        val attributes = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_MEDIA)
-            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-            .build()
-        val device = runCatching {
-            callHidden("getDevicesForAttributes", audioManager, attributes) as? List<*>
-        }.getOrNull()?.firstOrNull()
-        if (device is AudioDeviceAttributes) return@runCatching device.type to device.address
-        if (device is AudioDeviceInfo) return@runCatching device.type to device.address
+    private fun currentMediaOutput(): Pair<Int, String> =
+        runCatching {
+                val attributes =
+                    AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_MEDIA)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                        .build()
+                val device =
+                    runCatching {
+                            callHidden("getDevicesForAttributes", audioManager, attributes)
+                                as? List<*>
+                        }
+                        .getOrNull()
+                        ?.firstOrNull()
+                if (device is AudioDeviceAttributes)
+                    return@runCatching device.type to device.address
+                if (device is AudioDeviceInfo) return@runCatching device.type to device.address
 
-        val legacyMask = findHidden(audioManager.javaClass, "getDevicesForStream", 1)
-            ?.invoke(audioManager, AudioManager.STREAM_MUSIC) as? Int ?: 0
-        val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
-        val match = outputs.firstOrNull {
-            it.type != AudioDeviceInfo.TYPE_REMOTE_SUBMIX && deviceMask(it.type) and legacyMask != 0
-        }
-        if (match != null) match.type to match.address else 0 to ""
-    }.getOrDefault(0 to "")
+                val legacyMask =
+                    findHidden(audioManager.javaClass, "getDevicesForStream", 1)
+                        ?.invoke(audioManager, AudioManager.STREAM_MUSIC) as? Int ?: 0
+                val outputs = audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
+                val match =
+                    outputs.firstOrNull {
+                        it.type != AudioDeviceInfo.TYPE_REMOTE_SUBMIX &&
+                            deviceMask(it.type) and legacyMask != 0
+                    }
+                if (match != null) match.type to match.address else 0 to ""
+            }
+            .getOrDefault(0 to "")
 
     private fun foregroundTargets(mediaUids: Set<Int>): Set<Int> {
         val now = System.currentTimeMillis()
         if (now - lastBackgroundPackages > BACKGROUND_REFRESH_MS) {
             lastBackgroundPackages = now
-            val stats = context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager ?: return emptySet()
+            val stats =
+                context.getSystemService(Context.USAGE_STATS_SERVICE) as? UsageStatsManager
+                    ?: return emptySet()
             val windowStart = now - (BACKGROUND_WINDOW_MIN / 60) * 60_000L
             foregroundPackages.clear()
             runCatching {
-                stats.queryUsageStats(UsageStatsManager.INTERVAL_DAILY, windowStart, now)
-                    .orEmpty()
-                    .filter { it.lastTimeUsed >= windowStart }
-                    .groupBy { it.packageName }
-                    .forEach { (packageName, entries) ->
-                        val uid = uidForPackage(packageName)
-                        val lastUsed = entries.maxOf { it.lastTimeUsed }
-                        if (uid > 0 && (foregroundPackages[uid] == null || lastUsed > now - BACKGROUND_WINDOW_MIN * 60_000L)) {
-                            foregroundPackages[uid] = packageName
+                    stats
+                        .queryUsageStats(UsageStatsManager.INTERVAL_DAILY, windowStart, now)
+                        .orEmpty()
+                        .filter { it.lastTimeUsed >= windowStart }
+                        .groupBy { it.packageName }
+                        .forEach { (packageName, entries) ->
+                            val uid = uidForPackage(packageName)
+                            val lastUsed = entries.maxOf { it.lastTimeUsed }
+                            if (uid > 0 &&
+                                (foregroundPackages[uid] == null ||
+                                    lastUsed > now - BACKGROUND_WINDOW_MIN * 60_000L)) {
+                                foregroundPackages[uid] = packageName
+                            }
                         }
-                    }
-            }.onFailure { Log.w(TAG, "UsageStats query failed", it) }
+                }
+                .onFailure { Log.w(TAG, "UsageStats query failed", it) }
         }
-        return foregroundPackages.keys
-            .filter { it != Process.myUid() && it !in mediaUids }
-            .toSet()
+        return foregroundPackages.keys.filter { it != Process.myUid() && it !in mediaUids }.toSet()
     }
 
-    private fun uidForPackage(packageName: String): Int = runCatching {
-        packageManager.getApplicationInfo(packageName, 0).uid
-    }.getOrDefault(0)
+    private fun uidForPackage(packageName: String): Int =
+        runCatching { packageManager.getApplicationInfo(packageName, 0).uid }.getOrDefault(0)
 
     /** Grants every media focus request: this is what keeps two players alive at once. */
     private inner class AutoGrantFocusListener : AudioPolicy.AudioPolicyFocusListener() {
@@ -598,53 +751,80 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
 
         private fun grant(afi: AudioFocusInfo) {
             val active = focusPolicy ?: return
-            val granted = runCatching {
-                callHidden("setFocusRequestResult", audioManager, afi, AudioManager.AUDIOFOCUS_REQUEST_GRANTED, active)
-            }.onFailure { focusException = "setFocusRequestResult: ${it.describeFailure()}" }.getOrNull() as? Int
+            val granted =
+                runCatching {
+                        callHidden(
+                            "setFocusRequestResult",
+                            audioManager,
+                            afi,
+                            AudioManager.AUDIOFOCUS_REQUEST_GRANTED,
+                            active)
+                    }
+                    .onFailure { focusException = "setFocusRequestResult: ${it.describeFailure()}" }
+                    .getOrNull() as? Int
             if (granted != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
-                runCatching { callHidden("dispatchFocusChange", audioManager, afi, AudioManager.AUDIOFOCUS_GAIN, active) }
-                    .onFailure { focusException = "dispatchAudioFocusChange: ${it.describeFailure()}" }
+                runCatching {
+                        callHidden(
+                            "dispatchFocusChange",
+                            audioManager,
+                            afi,
+                            AudioManager.AUDIOFOCUS_GAIN,
+                            active)
+                    }
+                    .onFailure {
+                        focusException = "dispatchAudioFocusChange: ${it.describeFailure()}"
+                    }
             }
         }
+
         override fun onAudioFocusAbandon(afi: AudioFocusInfo) {
             lastFocusEvent = "abandon ${afi.packageName}"
         }
     }
-    private fun hasMediaPlayer(uid: Int): Boolean = runCatching {
-        audioManager.activePlaybackConfigurations.any {
-            it.callInt("getClientUid", "mClientUid") == uid &&
-                it.callInt("getPlayerState", "mPlayerState") != PLAYER_STATE_RELEASED
-        }
-    }.getOrDefault(false)
+
+    private fun hasMediaPlayer(uid: Int): Boolean =
+        runCatching {
+                audioManager.activePlaybackConfigurations.any {
+                    it.callInt("getClientUid", "mClientUid") == uid &&
+                        it.callInt("getPlayerState", "mPlayerState") != PLAYER_STATE_RELEASED
+                }
+            }
+            .getOrDefault(false)
 
     private fun describeRoute(uid: Int): RouteStatusInfo {
         val applier = routeAppliers[uid]
         val packages = packageManager.getPackagesForUid(uid)
         val packageName = packages?.firstOrNull() ?: "uid:$uid"
-        val label = packages?.firstOrNull()?.let { name ->
-            runCatching {
-                packageManager.getApplicationLabel(packageManager.getApplicationInfo(name, 0)).toString()
-            }.getOrDefault(name)
-        } ?: "UID $uid"
+        val label =
+            packages?.firstOrNull()?.let { name ->
+                runCatching {
+                        packageManager
+                            .getApplicationLabel(packageManager.getApplicationInfo(name, 0))
+                            .toString()
+                    }
+                    .getOrDefault(name)
+            } ?: "UID $uid"
 
         val hasPlayer = hasMediaPlayer(uid)
         val target = applier?.let { findOutput(it.deviceType, it.deviceAddress) }
         lastMediaOutput = currentMediaOutput()
 
-        val state = when {
-            applier == null && routeByUid[uid] != null -> ROUTE_FAILED
-            applier == null -> ROUTE_OK
-            // A media player that already exists keeps its own track: the pinning track can
-            // only be honoured after the app pauses and starts playback again.
-            hasPlayer && applier.pinnedWhilePlayerExisted -> ROUTE_PENDING_MEDIA
-            else -> ROUTE_ACTIVE
-        }
-        val note = when (state) {
-            ROUTE_PENDING_MEDIA -> "Pause and play again in this app to move it"
-            ROUTE_ACTIVE -> "Pinned to the selected output"
-            ROUTE_FAILED -> lastRouteError ?: "The route could not be applied"
-            else -> ""
-        }
+        val state =
+            when {
+                applier == null && routeByUid[uid] != null -> ROUTE_FAILED
+                applier == null -> ROUTE_OK
+                // A media player that already exists keeps its own track: the pinning track can
+                // only be honoured after the app pauses and starts playback again.
+                hasPlayer && applier.pinnedWhilePlayerExisted -> ROUTE_PENDING_MEDIA
+                else -> ROUTE_ACTIVE
+            }
+        val note =
+            when (state) {
+                ROUTE_PENDING_MEDIA -> "Pause and play again in this app to move it"
+                ROUTE_ACTIVE -> "Pinned to the selected output"
+                ROUTE_FAILED -> lastRouteError ?: "The route could not be applied"
+                else -> ""
+            }
         return RouteStatusInfo(
             uid = uid,
             packageName = packageName,
@@ -679,23 +859,29 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
 
     override fun getDiagnostics(): String {
         enforceCaller()
-        val activeCount = runCatching { audioManager.activePlaybackConfigurations.size }
-            .fold({ it.toString() }, { "${it.javaClass.simpleName}: ${it.message}" })
-        val outputCount = runCatching {
-            audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).size
-        }.fold({ it.toString() }, { "${it.javaClass.simpleName}: ${it.message}" })
-        val usageStats = runCatching {
-            packageManager.checkPermission("android.permission.PACKAGE_USAGE_STATS", context.packageName)
-        }.getOrDefault(-1)
-        val statuses = runCatching {
-            audioManager.activePlaybackConfigurations
-                .filter { it.isMediaPlayback() }
-                .groupBy { it.callInt("getClientUid", "mClientUid") }
-                .entries
-                .joinToString("\n") { (id, configs) ->
-                    "  uid $id: ${configs.size} player(s), state ${configs.joinToString { c -> c.callInt("getPlayerState", "mPlayerState").toString() }}"
+        val activeCount =
+            runCatching { audioManager.activePlaybackConfigurations.size }
+                .fold({ it.toString() }, { "${it.javaClass.simpleName}: ${it.message}" })
+        val outputCount =
+            runCatching { audioManager.getDevices(AudioManager.GET_DEVICES_OUTPUTS).size }
+                .fold({ it.toString() }, { "${it.javaClass.simpleName}: ${it.message}" })
+        val usageStats =
+            runCatching {
+                    packageManager.checkPermission(
+                        "android.permission.PACKAGE_USAGE_STATS", context.packageName)
                 }
-        }.getOrElse { "  ${it.describeFailure()}" }
+                .getOrDefault(-1)
+        val statuses =
+            runCatching {
+                    audioManager.activePlaybackConfigurations
+                        .filter { it.isMediaPlayback() }
+                        .groupBy { it.callInt("getClientUid", "mClientUid") }
+                        .entries
+                        .joinToString("\n") { (id, configs) ->
+                            "  uid $id: ${configs.size} player(s), state ${configs.joinToString { c -> c.callInt("getPlayerState", "mPlayerState").toString() }}"
+                        }
+                }
+                .getOrElse { "  ${it.describeFailure()}" }
 
         return buildString {
             appendLine("VolumeMixerShizuku UserService")
@@ -707,15 +893,20 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
             appendLine("Active playback configurations: $activeCount")
             appendLine(
                 "Media playback configurations: " +
-                    runCatching { audioManager.activePlaybackConfigurations.count { it.isMediaPlayback() } }
+                    runCatching {
+                            audioManager.activePlaybackConfigurations.count { it.isMediaPlayback() }
+                        }
                         .getOrDefault(-1),
             )
             appendLine("Output devices: $outputCount")
             appendLine("UIDs with custom volume: ${volumeByUid.size}")
             appendLine("Capabilities: ${getCapabilities()}")
-            appendLine("Routing policy: ${routingPolicy?.status ?: "none"} ${lastRouteError.orEmpty()}")
-            appendLine("Routed UIDs: ${routeByUid.entries.joinToString { "${it.key}->${it.value}" }}")
-            appendLine("Focus policy: ${if (focusPolicy == null) "off" else "on"} ${focusException.orEmpty()}")
+            appendLine(
+                "Routing policy: ${routingPolicy?.status ?: "none"} ${lastRouteError.orEmpty()}")
+            appendLine(
+                "Routed UIDs: ${routeByUid.entries.joinToString { "${it.key}->${it.value}" }}")
+            appendLine(
+                "Focus policy: ${if (focusPolicy == null) "off" else "on"} ${focusException.orEmpty()}")
             appendLine("Last focus event: ${lastFocusEvent.orEmpty()}")
             appendLine("Usage access: $usageStats (0 granted)")
             appendLine("Media output: ${lastMediaOutput.second} (${lastMediaOutput.first})")
@@ -725,16 +916,16 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
     }
 
     /**
-     * State of one routed UID: the audio policy affinity plus the silent AudioTrack that
-     * pins the app's next media player to the chosen device.
+     * State of one routed UID: the audio policy affinity plus the silent AudioTrack that pins the
+     * app's next media player to the chosen device.
      */
     /**
-     * State of one routed UID: the audio-policy affinity that makes the re-rendering mix
-     * of the chosen device match this app, plus a silent player that keeps that mix alive.
+     * State of one routed UID: the audio-policy affinity that makes the re-rendering mix of the
+     * chosen device match this app, plus a silent player that keeps that mix alive.
      *
-     * An AudioMix only exists while at least one player is routed into it, so the silent
-     * track is what makes the route real: it is started once and then never restarted,
-     * because stopping it would tear the mix down again.
+     * An AudioMix only exists while at least one player is routed into it, so the silent track is
+     * what makes the route real: it is started once and then never restarted, because stopping it
+     * would tear the mix down again.
      */
     private class UidRouteApplier(
         val uid: Int,
@@ -743,8 +934,11 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
         initialPolicy: AudioPolicy,
         private val volume: Float,
     ) {
-        val deviceType: Int get() = device.type
-        val deviceAddress: String get() = device.address
+        val deviceType: Int
+            get() = device.type
+
+        val deviceAddress: String
+            get() = device.address
 
         /** True when a media player of the app was already alive while we pinned it. */
         var pinnedWhilePlayerExisted: Boolean = false
@@ -760,17 +954,18 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
         private var activePolicy: AudioPolicy = initialPolicy
 
         /**
-         * Moves this route onto a rebuilt policy. The old mixes died with the old policy, so
-         * the silent track is created again: a mix without players is dropped by
-         * AudioPolicyService and the affinity would only apply to the next player.
+         * Moves this route onto a rebuilt policy. The old mixes died with the old policy, so the
+         * silent track is created again: a mix without players is dropped by AudioPolicyService and
+         * the affinity would only apply to the next player.
          */
         fun rebind(next: AudioPolicy) {
             activePolicy = next
             releaseTrack()
             if (affinitySet) {
-                affinitySet = runCatching { activePolicy.setUidDeviceAffinity(uid, listOf(device)) }
-                    .onFailure { error = "Re-affinity failed: ${it.describeFailure()}" }
-                    .getOrDefault(false)
+                affinitySet =
+                    runCatching { activePolicy.setUidDeviceAffinity(uid, listOf(device)) }
+                        .onFailure { error = "Re-affinity failed: ${it.describeFailure()}" }
+                        .getOrDefault(false)
             }
             if (affinitySet) bind()
         }
@@ -780,13 +975,15 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
             pinnedWhilePlayerExisted = hasPlayer
             val devices = ArrayList<AudioDeviceInfo>(1).apply { add(device) }
             if (affinitySet) return true
-            val ok = runCatching { activePolicy.setUidDeviceAffinity(uid, devices) }
-                .getOrElse {
-                    error = "setUidDeviceAffinity failed: ${it.describeFailure()}"
-                    false
-                }
+            val ok =
+                runCatching { activePolicy.setUidDeviceAffinity(uid, devices) }
+                    .getOrElse {
+                        error = "setUidDeviceAffinity failed: ${it.describeFailure()}"
+                        false
+                    }
             affinitySet = ok
-            if (!ok && error == null) error = "setUidDeviceAffinity rejected ${device.outputDisplayName()}"
+            if (!ok && error == null)
+                error = "setUidDeviceAffinity rejected ${device.outputDisplayName()}"
             return ok
         }
 
@@ -794,36 +991,42 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
         fun bind(): Boolean {
             if (!affinitySet) return false
             releaseTrack()
-            val format = AudioFormat.Builder()
-                .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                .setSampleRate(MIX_SAMPLE_RATE)
-                .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
-                .build()
-            val attributes = AudioAttributes.Builder()
-                .setUsage(AudioAttributes.USAGE_MEDIA)
-                .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
-                .build()
-            val created = runCatching {
-                AudioTrack.Builder()
-                    .setAudioFormat(format)
-                    .setAudioAttributes(attributes)
-                    .setTransferMode(AudioTrack.MODE_STREAM)
-                    .setBufferSizeInBytes(MIX_SAMPLE_RATE)
+            val format =
+                AudioFormat.Builder()
+                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                    .setSampleRate(MIX_SAMPLE_RATE)
+                    .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO)
                     .build()
-            }.getOrElse {
-                error = "AudioTrack creation failed: ${it.describeFailure()}"
-                return false
-            }
+            val attributes =
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+            val created =
+                runCatching {
+                        AudioTrack.Builder()
+                            .setAudioFormat(format)
+                            .setAudioAttributes(attributes)
+                            .setTransferMode(AudioTrack.MODE_STREAM)
+                            .setBufferSizeInBytes(MIX_SAMPLE_RATE)
+                            .build()
+                    }
+                    .getOrElse {
+                        error = "AudioTrack creation failed: ${it.describeFailure()}"
+                        return false
+                    }
             val accepted = runCatching { created.setPreferredDevice(device) }.getOrDefault(false)
             if (!accepted) {
                 runCatching { created.release() }
                 error = "setPreferredDevice rejected ${device.outputDisplayName()}"
                 return false
             }
-            val started = runCatching {
-                created.setVolume(volume)
-                created.play()
-            }.isSuccess
+            val started =
+                runCatching {
+                        created.setVolume(volume)
+                        created.play()
+                    }
+                    .isSuccess
             if (!started) {
                 error = "AudioTrack start failed"
                 runCatching { created.release() }
@@ -857,61 +1060,63 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
             }
         }
     }
+
     /** Bitmask of a single device type, mirroring AudioSystem.DEVICE_OUT_* (best effort). */
-    private fun deviceMask(type: Int): Int = when (type) {
-        AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> 0x2
-        AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> 0x1
-        AudioDeviceInfo.TYPE_WIRED_HEADSET -> 0x4
-        AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> 0x8
-        AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> 0x10
-        AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> 0x80
-        AudioDeviceInfo.TYPE_HDMI -> 0x100
-        AudioDeviceInfo.TYPE_USB_DEVICE -> 0x4000
-        AudioDeviceInfo.TYPE_USB_HEADSET -> 0x4000
-        AudioDeviceInfo.TYPE_HEARING_AID -> 0x8000000
-        AudioDeviceInfo.TYPE_BLE_SPEAKER -> 0x2000000
-        AudioDeviceInfo.TYPE_BLE_HEADSET -> 0x4000000
-        else -> 0
-    }
+    private fun deviceMask(type: Int): Int =
+        when (type) {
+            AudioDeviceInfo.TYPE_BUILTIN_SPEAKER -> 0x2
+            AudioDeviceInfo.TYPE_BUILTIN_EARPIECE -> 0x1
+            AudioDeviceInfo.TYPE_WIRED_HEADSET -> 0x4
+            AudioDeviceInfo.TYPE_WIRED_HEADPHONES -> 0x8
+            AudioDeviceInfo.TYPE_BLUETOOTH_SCO -> 0x10
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP -> 0x80
+            AudioDeviceInfo.TYPE_HDMI -> 0x100
+            AudioDeviceInfo.TYPE_USB_DEVICE -> 0x4000
+            AudioDeviceInfo.TYPE_USB_HEADSET -> 0x4000
+            AudioDeviceInfo.TYPE_HEARING_AID -> 0x8000000
+            AudioDeviceInfo.TYPE_BLE_SPEAKER -> 0x2000000
+            AudioDeviceInfo.TYPE_BLE_HEADSET -> 0x4000000
+            else -> 0
+        }
 
     /** Hidden constructor of AudioDeviceAttributes: usable because hidden APIs are exempted. */
-
-
     private fun Any.isMediaPlayback(): Boolean {
         val attributes = callNoArg("getAudioAttributes") as? AudioAttributes ?: return true
         return attributes.usage == AudioAttributes.USAGE_MEDIA ||
             attributes.usage == AudioAttributes.USAGE_GAME
     }
 
-
     private fun setProxyVolume(proxy: Any, volume: Float): Boolean {
-        val method = proxy.javaClass.methods.firstOrNull { candidate: Method ->
-            candidate.name == "setVolume" &&
-                candidate.parameterCount == 1 &&
-                (candidate.parameterTypes[0] == Float::class.javaPrimitiveType ||
-                    candidate.parameterTypes[0] == Float::class.java)
-        } ?: run {
-            Log.w(TAG, "No setVolume(float) on ${proxy.javaClass.name}")
-            return false
-        }
+        val method =
+            proxy.javaClass.methods.firstOrNull { candidate: Method ->
+                candidate.name == "setVolume" &&
+                    candidate.parameterCount == 1 &&
+                    (candidate.parameterTypes[0] == Float::class.javaPrimitiveType ||
+                        candidate.parameterTypes[0] == Float::class.java)
+            }
+                ?: run {
+                    Log.w(TAG, "No setVolume(float) on ${proxy.javaClass.name}")
+                    return false
+                }
 
         return runCatching {
-            method.isAccessible = true
-            method.invoke(proxy, volume)
-            true
-        }.onFailure {
-            Log.w(TAG, "PlayerProxy.setVolume failed", it)
-        }.getOrDefault(false)
+                method.isAccessible = true
+                method.invoke(proxy, volume)
+                true
+            }
+            .onFailure { Log.w(TAG, "PlayerProxy.setVolume failed", it) }
+            .getOrDefault(false)
     }
 
     private fun Any.callNoArg(methodName: String): Any? {
-        val method = javaClass.methods.firstOrNull {
-            it.name == methodName && it.parameterCount == 0
-        } ?: return null
+        val method =
+            javaClass.methods.firstOrNull { it.name == methodName && it.parameterCount == 0 }
+                ?: return null
         return runCatching {
-            method.isAccessible = true
-            method.invoke(this)
-        }.getOrNull()
+                method.isAccessible = true
+                method.invoke(this)
+            }
+            .getOrNull()
     }
 
     private fun Any.callInt(methodName: String, fieldName: String): Int {
@@ -937,25 +1142,25 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
         val info = runCatching { callNoArg("getAudioDeviceInfo") as? AudioDeviceInfo }.getOrNull()
         if (info != null) return info.id to info.outputDisplayName()
 
-        val id = runCatching {
-            var type: Class<*>? = javaClass
-            var value: Int? = null
-            while (type != null && value == null) {
-                try {
-                    val field = type.getDeclaredField("mDeviceId")
-                    field.isAccessible = true
-                    value = field.getInt(this)
-                } catch (_: NoSuchFieldException) {
-                    type = type.superclass
+        val id =
+            runCatching {
+                    var type: Class<*>? = javaClass
+                    var value: Int? = null
+                    while (type != null && value == null) {
+                        try {
+                            val field = type.getDeclaredField("mDeviceId")
+                            field.isAccessible = true
+                            value = field.getInt(this)
+                        } catch (_: NoSuchFieldException) {
+                            type = type.superclass
+                        }
+                    }
+                    value
                 }
-            }
-            value
-        }.getOrNull() ?: 0
+                .getOrNull() ?: 0
 
         return id to (outputs[id]?.outputDisplayName().orEmpty())
     }
-
-
 
     private fun enforceCaller() {
         val caller = Binder.getCallingUid()
@@ -980,6 +1185,9 @@ class AudioMixerUserService(private val injectedContext: Context?) : IAudioMixer
         const val PLAYER_STATE_PAUSED = 3
         const val PLAYER_STATE_STARTED = 2
         const val PLAYER_UID_INVALID = -1
+
+    /** Time for the app to drop its old AudioTrack before playback is restarted. */
+    private const val TRACK_REBUILD_DELAY_MS = 450L
         const val CAP_PER_APP_VOLUME = 1
         const val CAP_PER_APP_ROUTING = 1 shl 1
         const val CAP_SIMULTANEOUS_PLAYBACK = 1 shl 2

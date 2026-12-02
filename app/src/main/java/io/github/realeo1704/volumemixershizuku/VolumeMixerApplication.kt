@@ -3,8 +3,8 @@ package io.github.realeo1704.volumemixershizuku
 import android.app.Application
 import android.content.Context
 import io.github.realeo1704.volumemixershizuku.data.AudioMixerRepository
-import io.github.realeo1704.volumemixershizuku.data.VolumePreferences
 import io.github.realeo1704.volumemixershizuku.data.RoutePreferences
+import io.github.realeo1704.volumemixershizuku.data.VolumePreferences
 import io.github.realeo1704.volumemixershizuku.shizuku.ShizukuController
 
 class VolumeMixerApplication : Application() {

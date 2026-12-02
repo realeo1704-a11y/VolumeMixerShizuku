@@ -8,7 +8,7 @@
 ![Jetpack Compose](https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white)
 ![Shizuku 13.1.5](https://img.shields.io/badge/Shizuku-13.1.5-8A2BE2)
 
-**Versione:** `0.3.0` · **Stato:** alpha · **Package:** `io.github.realeo1704.volumemixershizuku`
+**Versione:** `0.3.1` · **Stato:** alpha · **Package:** `io.github.realeo1704.volumemixershizuku`
 
 ---
 
@@ -213,9 +213,10 @@ Come funziona, in sintesi (dettagli in [`docs/ARCHITECTURE.md`](docs/ARCHITECTUR
 
 ### Limiti che restano
 
-- **La traccia già in corso non si sposta.** Android instrada un player quando viene creato:
-  la UI mostra «metti in pausa e riproduci di nuovo» perché è esattamente ciò che serve.
-  Il chip diventa via via `Agganciata`/`In attesa` finché l’app crea il nuovo player.
+- **La traccia già in corso non si sposta da sola.** Android instrada un player quando
+  viene creato: scegliendo l’uscita il servizio mette in pausa e riprende l’app per farla
+  ricreare, e sulla card compare **Riavvia** proprio per rifarlo a mano se l’app non
+  reagisce. Il chip passa da `In attesa` ad `Agganciata` quando il nuovo player parte.
 - **Serve un’uscita realmente presente.** Le cuffie Bluetooth compaiono quando sono
   collegate, e la lista si aggiorna da sola mentre l’app è aperta. Ogni uscita è
   identificata da tipo **e indirizzo**, quindi due dispositivi dello stesso tipo restano

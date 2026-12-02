@@ -17,11 +17,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent {
-            VolumeMixerTheme {
-                VolumeMixerApp(viewModel)
-            }
-        }
+        setContent { VolumeMixerTheme { VolumeMixerApp(viewModel) } }
     }
 
     override fun onStart() {

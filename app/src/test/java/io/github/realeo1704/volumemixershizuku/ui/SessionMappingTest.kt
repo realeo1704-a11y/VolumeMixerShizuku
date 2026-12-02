@@ -12,15 +12,19 @@ class SessionMappingTest {
 
     @Test
     fun `groups sessions by uid and keeps playing flag`() {
-        val sessions = listOf(
-            session(uid = 10_100, sessionId = 1, playerId = 11, isPlaying = true, deviceId = 2),
-            session(uid = 10_100, sessionId = 2, playerId = 12, isPlaying = false, deviceId = 2),
-            session(uid = 10_200, sessionId = 3, playerId = 13, isPlaying = false, deviceId = 3),
-        )
-        val outputs = listOf(
-            AudioOutputInfo(id = 2, type = 2, name = "Speaker"),
-            AudioOutputInfo(id = 3, type = 8, name = "Bluetooth"),
-        )
+        val sessions =
+            listOf(
+                session(uid = 10_100, sessionId = 1, playerId = 11, isPlaying = true, deviceId = 2),
+                session(
+                    uid = 10_100, sessionId = 2, playerId = 12, isPlaying = false, deviceId = 2),
+                session(
+                    uid = 10_200, sessionId = 3, playerId = 13, isPlaying = false, deviceId = 3),
+            )
+        val outputs =
+            listOf(
+                AudioOutputInfo(id = 2, type = 2, name = "Speaker"),
+                AudioOutputInfo(id = 3, type = 8, name = "Bluetooth"),
+            )
 
         val apps = mapSessionsToApps(sessions, outputs)
 
@@ -36,9 +40,10 @@ class SessionMappingTest {
 
     @Test
     fun `falls back to uid label when package is unknown`() {
-        val sessions = listOf(
-            session(uid = 10_500, sessionId = 4, playerId = 14, packageName = "uid:10500"),
-        )
+        val sessions =
+            listOf(
+                session(uid = 10_500, sessionId = 4, playerId = 14, packageName = "uid:10500"),
+            )
 
         val apps = mapSessionsToApps(sessions, emptyList())
 
@@ -49,9 +54,10 @@ class SessionMappingTest {
 
     @Test
     fun `pinned app is listed first and keeps its route`() {
-        val sessions = listOf(
-            session(uid = 10_300, sessionId = 5, playerId = 15, isPlaying = true, deviceId = 2),
-        )
+        val sessions =
+            listOf(
+                session(uid = 10_300, sessionId = 5, playerId = 15, isPlaying = true, deviceId = 2),
+            )
         val outputs = listOf(AudioOutputInfo(id = 2, type = 2, name = "Speaker"))
         val route = route(uid = 10_400, packageName = "com.example.pinned", target = "Bluetooth")
 
@@ -67,10 +73,11 @@ class SessionMappingTest {
 
     @Test
     fun `skipped uids never become mixer rows`() {
-        val sessions = listOf(
-            session(uid = 2000, sessionId = 6, playerId = 16),
-            session(uid = 10_600, sessionId = 7, playerId = 17),
-        )
+        val sessions =
+            listOf(
+                session(uid = 2000, sessionId = 6, playerId = 16),
+                session(uid = 10_600, sessionId = 7, playerId = 17),
+            )
 
         val apps = mapSessionsToApps(sessions, emptyList(), skippedUids = setOf(0, 2000))
 
@@ -78,19 +85,20 @@ class SessionMappingTest {
         assertEquals(10_600, apps[0].uid)
     }
 
-    private fun route(uid: Int, packageName: String, target: String) = RouteStatusInfo(
-        uid = uid,
-        packageName = packageName,
-        label = packageName,
-        state = RouteStatusInfo.STATE_PENDING_MEDIA,
-        currentDeviceType = 2,
-        currentDeviceName = "Speaker",
-        targetDeviceType = 8,
-        targetDeviceName = target,
-        targetDeviceAddress = "AA:BB",
-        needsRestart = true,
-        note = "",
-    )
+    private fun route(uid: Int, packageName: String, target: String) =
+        RouteStatusInfo(
+            uid = uid,
+            packageName = packageName,
+            label = packageName,
+            state = RouteStatusInfo.STATE_PENDING_MEDIA,
+            currentDeviceType = 2,
+            currentDeviceName = "Speaker",
+            targetDeviceType = 8,
+            targetDeviceName = target,
+            targetDeviceAddress = "AA:BB",
+            needsRestart = true,
+            note = "",
+        )
 
     private fun session(
         uid: Int,
@@ -99,15 +107,16 @@ class SessionMappingTest {
         isPlaying: Boolean = true,
         deviceId: Int = 2,
         packageName: String = "io.test.app",
-    ) = AudioSessionInfo(
-        uid = uid,
-        pid = uid + sessionId,
-        playerId = playerId,
-        packageName = packageName,
-        playerState = if (isPlaying) 2 else 3,
-        deviceId = deviceId,
-        deviceName = "",
-        isPlaying = isPlaying,
-        volumeControllable = true,
-    )
+    ) =
+        AudioSessionInfo(
+            uid = uid,
+            pid = uid + sessionId,
+            playerId = playerId,
+            packageName = packageName,
+            playerState = if (isPlaying) 2 else 3,
+            deviceId = deviceId,
+            deviceName = "",
+            isPlaying = isPlaying,
+            volumeControllable = true,
+        )
 }

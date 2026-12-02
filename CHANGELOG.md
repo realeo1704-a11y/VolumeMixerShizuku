@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.1 — 2026-12-02
+
+- **Nuovo pulsante «Riavvia»** sulla card, accanto allo stato dell’uscita. Compare quando
+  l’app sta suonando e la traccia attuale non è ancora sull’uscita scelta: mette in pausa e
+  riprende l’app, che così ricrea il player e adotta il nuovo device.
+- **Il riavvio è automatico all’aggancio.** Se l’app sta riproducendo, il servizio chiede
+  alla sua media session di rifare il player subito, invece di aspettare che l’utente metta
+  in pausa a mano. Se l’app non espone una media session, il pulsante ripiega sui tasti
+  media globali (pausa + play).
+- Formattazione uniforme dei sorgenti Kotlin (ktfmt, stile Kotlin ufficiale).
+
 ## 0.3.0 — 2026-12-02
 
 - **Il routing sopravvive all’uscita dall’app.** Il servizio shell ora gira in modalità

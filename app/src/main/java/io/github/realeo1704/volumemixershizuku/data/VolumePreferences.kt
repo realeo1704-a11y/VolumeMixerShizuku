@@ -4,8 +4,8 @@ import android.content.Context
 
 /** Stores the last volume selected per Android UID. UID is stable for an installed package. */
 class VolumePreferences(context: Context) {
-    private val prefs = context.applicationContext
-        .getSharedPreferences("per_app_volumes", Context.MODE_PRIVATE)
+    private val prefs =
+        context.applicationContext.getSharedPreferences("per_app_volumes", Context.MODE_PRIVATE)
 
     fun loadAll(): Map<Int, Float> = buildMap {
         for ((key, value) in prefs.all) {
@@ -20,8 +20,8 @@ class VolumePreferences(context: Context) {
     }
 
     /**
-     * User intent for the external audio-focus policy. It is re-applied after the shell
-     * service restarts, so leaving the app does not silently disable simultaneous playback.
+     * User intent for the external audio-focus policy. It is re-applied after the shell service
+     * restarts, so leaving the app does not silently disable simultaneous playback.
      */
     fun loadSimultaneousPlayback(): Boolean = prefs.getBoolean(KEY_SIMULTANEOUS, false)
 

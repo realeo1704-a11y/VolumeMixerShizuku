@@ -1,34 +1,33 @@
 package io.github.realeo1704.volumemixershizuku.ui
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.material.icons.automirrored.rounded.ArrowBack
-import androidx.compose.material3.IconButton
-import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.defaultMinSize
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.GraphicEq
-import androidx.compose.material.icons.rounded.SpeakerGroup
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -40,21 +39,18 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import io.github.realeo1704.volumemixershizuku.R
 import io.github.realeo1704.volumemixershizuku.data.model.AudioOutputInfo
 
 /**
  * Full-screen output picker for one app.
  *
- * It replaces the mixer instead of opening a dialog or a bottom sheet: an overlay window
- * on top of an edge-to-edge activity does not always receive touches, while an overlay
- * inside the same window always does.
+ * It replaces the mixer instead of opening a dialog or a bottom sheet: an overlay window on top of
+ * an edge-to-edge activity does not always receive touches, while an overlay inside the same window
+ * always does.
  */
 @Composable
 internal fun RoutePickerContent(
@@ -69,14 +65,12 @@ internal fun RoutePickerContent(
         color = MaterialTheme.colorScheme.surface,
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .windowInsetsPadding(WindowInsets.safeDrawing),
+            modifier = Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing),
         ) {
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(start = 8.dp, end = 20.dp, top = 8.dp, bottom = 4.dp),
+                modifier =
+                    Modifier.fillMaxWidth()
+                        .padding(start = 8.dp, end = 20.dp, top = 8.dp, bottom = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 IconButton(onClick = onBack) {
@@ -101,10 +95,10 @@ internal fun RoutePickerContent(
             }
 
             Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 8.dp),
+                modifier =
+                    Modifier.weight(1f)
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 20.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 if (outputs.isEmpty()) {
@@ -118,8 +112,9 @@ internal fun RoutePickerContent(
                         OutputRow(
                             name = output.name,
                             detail = output.subtitle(),
-                            selected = app.route?.targetDeviceType == output.type &&
-                                app.route?.targetDeviceAddress == output.address,
+                            selected =
+                                app.route?.targetDeviceType == output.type &&
+                                    app.route?.targetDeviceAddress == output.address,
                             enabled = !busy,
                             onClick = { onPick(output) },
                         )
@@ -137,7 +132,8 @@ internal fun RoutePickerContent(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
                         Text(
                             text = stringResource(R.string.route_applying),
                             style = MaterialTheme.typography.labelLarge,
@@ -160,6 +156,7 @@ internal fun RoutePickerContent(
         }
     }
 }
+
 /** Opt-in switch that registers the external audio-focus policy in the shell service. */
 @Composable
 internal fun SimultaneousPlaybackCard(
@@ -171,13 +168,15 @@ internal fun SimultaneousPlaybackCard(
 ) {
     Card(
         shape = RoundedCornerShape(24.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
-        border = BorderStroke(
-            1.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
-        ),
+        colors =
+            CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            ),
+        border =
+            BorderStroke(
+                1.dp,
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f),
+            ),
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -202,9 +201,11 @@ internal fun SimultaneousPlaybackCard(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = stringResource(
-                            if (enabled) R.string.simultaneous_on else R.string.simultaneous_off,
-                        ),
+                        text =
+                            stringResource(
+                                if (enabled) R.string.simultaneous_on
+                                else R.string.simultaneous_off,
+                            ),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -235,12 +236,15 @@ internal fun SimultaneousPlaybackCard(
                         )
                         TextButton(
                             onClick = onDismissMessage,
-                            contentPadding = androidx.compose.foundation.layout.PaddingValues(
-                                horizontal = 0.dp,
-                                vertical = 0.dp,
-                            ),
+                            contentPadding =
+                                androidx.compose.foundation.layout.PaddingValues(
+                                    horizontal = 0.dp,
+                                    vertical = 0.dp,
+                                ),
                         ) {
-                            Text(stringResource(R.string.dismiss), style = MaterialTheme.typography.labelSmall)
+                            Text(
+                                stringResource(R.string.dismiss),
+                                style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
@@ -259,23 +263,26 @@ private fun OutputRow(
 ) {
     Surface(
         shape = RoundedCornerShape(18.dp),
-        color = if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-        else MaterialTheme.colorScheme.surfaceContainerLow,
-        contentColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer
-        else MaterialTheme.colorScheme.onSurface,
-        border = BorderStroke(
-            1.dp,
-            if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
-            else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
-        ),
+        color =
+            if (selected) MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+            else MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor =
+            if (selected) MaterialTheme.colorScheme.onPrimaryContainer
+            else MaterialTheme.colorScheme.onSurface,
+        border =
+            BorderStroke(
+                1.dp,
+                if (selected) MaterialTheme.colorScheme.primary.copy(alpha = 0.45f)
+                else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f),
+            ),
         modifier = Modifier.fillMaxWidth(),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .defaultMinSize(minHeight = 68.dp)
-                .clickable(enabled = enabled, role = Role.RadioButton, onClick = onClick)
-                .padding(horizontal = 18.dp, vertical = 14.dp),
+            modifier =
+                Modifier.fillMaxWidth()
+                    .defaultMinSize(minHeight = 68.dp)
+                    .clickable(enabled = enabled, role = Role.RadioButton, onClick = onClick)
+                    .padding(horizontal = 18.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
         ) {
@@ -290,8 +297,10 @@ private fun OutputRow(
                 Text(
                     text = detail,
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (selected) MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
-                    else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color =
+                        if (selected)
+                            MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.8f)
+                        else MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
@@ -306,6 +315,7 @@ private fun OutputRow(
         }
     }
 }
+
 private fun AudioOutputInfo.subtitle(): String = buildString {
     append(typeLabel())
     if (address.isNotBlank()) {
@@ -314,16 +324,17 @@ private fun AudioOutputInfo.subtitle(): String = buildString {
     }
 }
 
-private fun AudioOutputInfo.typeLabel(): String = when (type) {
-    2 -> "Speaker"
-    3 -> "Wired headset"
-    4 -> "Wired headphones"
-    8 -> "Bluetooth A2DP"
-    22 -> "USB"
-    9 -> "HDMI"
-    27 -> "BLE headset"
-    30 -> "BLE speaker"
-    19 -> "USB accessory"
-    26 -> "HDMI ARC"
-    else -> "Output"
-}
+private fun AudioOutputInfo.typeLabel(): String =
+    when (type) {
+        2 -> "Speaker"
+        3 -> "Wired headset"
+        4 -> "Wired headphones"
+        8 -> "Bluetooth A2DP"
+        22 -> "USB"
+        9 -> "HDMI"
+        27 -> "BLE headset"
+        30 -> "BLE speaker"
+        19 -> "USB accessory"
+        26 -> "HDMI ARC"
+        else -> "Output"
+    }
