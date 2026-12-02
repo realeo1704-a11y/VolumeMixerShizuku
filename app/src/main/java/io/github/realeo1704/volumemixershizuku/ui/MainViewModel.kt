@@ -1,0 +1,284 @@
+package io.github.realeo1704.volumemixershizuku.ui
+
+import android.content.pm.PackageManager
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.drawable.toBitmap
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import io.github.realeo1704.volumemixershizuku.AppContainer
+import io.github.realeo1704.volumemixershizuku.data.AudioMixerRepository
+import io.github.realeo1704.volumemixershizuku.data.VolumePreferences
+import io.github.realeo1704.volumemixershizuku.shizuku.ShizukuStatus
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.withContext
+
+class MainViewModel(
+    private val repository: AudioMixerRepository,
+    private val volumePreferences: VolumePreferences,
+    private val packageManager: PackageManager,
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(MainUiState())
+    val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
+
+    private val volumes = volumePreferences.loadAll().toMutableMap()
+    private val lastNonZeroVolume = volumes.filterValues { it > 0f }.toMutableMap()
+    private val metadataCache = mutableMapOf<String, AppMetadata>()
+    private val pendingVolumeJobs = mutableMapOf<Int, Job>()
+    private val refreshMutex = Mutex()
+
+    private var screenActive = false
+    private var pollingJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            repository.status.collect { status ->
+                val previous = _uiState.value.connection
+                if (status is ShizukuStatus.Connected) {
+                    _uiState.update { it.copy(connection = status) }
+                    if (previous !is ShizukuStatus.Connected) {
+                        _uiState.update {
+                            it.copy(
+                                isInitialLoading = true,
+                                hasLoadedSessions = false,
+                                errorMessage = null,
+                            )
+                        }
+                        loadConnectedState()
+                    }
+                } else {
+                    _uiState.update {
+                        it.copy(
+                            connection = status,
+                            apps = emptyList(),
+                            outputs = emptyList(),
+                            diagnostics = "",
+                            isInitialLoading = false,
+                            isRefreshing = false,
+                            hasLoadedSessions = false,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun setScreenActive(active: Boolean) {
+        screenActive = active
+        if (active) {
+            ensurePolling()
+        } else {
+            pollingJob?.cancel()
+            pollingJob = null
+        }
+    }
+
+    fun refresh() {
+        repository.refresh()
+        if (repository.status.value is ShizukuStatus.Connected) {
+            viewModelScope.launch {
+                reloadSessions(manual = true)
+                loadAuxiliaryData()
+            }
+        }
+    }
+
+    fun requestPermission() = repository.requestPermission()
+
+    fun openShizuku() = repository.openShizuku()
+
+    fun openDownloadPage() = repository.openDownloadPage()
+
+    fun openSetupGuide() = repository.openSetupGuide()
+
+    fun onVolumeChanged(uid: Int, volume: Float) {
+        val clamped = volume.coerceIn(0f, 1f)
+        volumes[uid] = clamped
+        if (clamped > 0f) lastNonZeroVolume[uid] = clamped
+
+        _uiState.update { state ->
+            state.copy(
+                apps = state.apps.map { app ->
+                    if (app.uid == uid) app.copy(volume = clamped) else app
+                },
+            )
+        }
+
+        pendingVolumeJobs.remove(uid)?.cancel()
+        val job = viewModelScope.launch {
+            delay(90)
+            volumePreferences.set(uid, clamped)
+            runCatching { repository.setUidVolume(uid, clamped) }
+                .onFailure { throwable ->
+                    _uiState.update {
+                        it.copy(errorMessage = throwable.userMessage())
+                    }
+                }
+        }
+        pendingVolumeJobs[uid] = job
+        job.invokeOnCompletion {
+            if (pendingVolumeJobs[uid] === job) pendingVolumeJobs.remove(uid)
+        }
+    }
+
+    fun toggleMute(uid: Int) {
+        val app = _uiState.value.apps.firstOrNull { it.uid == uid } ?: return
+        if (app.volume > 0.01f) {
+            lastNonZeroVolume[uid] = app.volume
+            onVolumeChanged(uid, 0f)
+        } else {
+            onVolumeChanged(uid, lastNonZeroVolume[uid] ?: 1f)
+        }
+    }
+
+    fun dismissError() {
+        _uiState.update { it.copy(errorMessage = null) }
+    }
+
+    private fun ensurePolling() {
+        if (!screenActive || pollingJob?.isActive == true) return
+        pollingJob = viewModelScope.launch {
+            while (isActive) {
+                if (repository.status.value is ShizukuStatus.Connected) {
+                    reloadSessions(manual = false)
+                }
+                delay(POLL_INTERVAL_MS)
+            }
+        }
+    }
+
+    private fun loadConnectedState() {
+        viewModelScope.launch {
+            applyPersistedVolumes()
+            loadAuxiliaryData()
+            reloadSessions(manual = false)
+            if (screenActive) ensurePolling()
+        }
+    }
+
+    private suspend fun applyPersistedVolumes() {
+        for ((uid, volume) in volumes) {
+            runCatching { repository.setUidVolume(uid, volume) }
+        }
+    }
+
+    private suspend fun loadAuxiliaryData() {
+        if (repository.status.value !is ShizukuStatus.Connected) return
+        val outputs = runCatching { repository.loadOutputs() }.getOrDefault(emptyList())
+        val diagnostics = runCatching { repository.diagnostics() }.getOrDefault("")
+        _uiState.update { it.copy(outputs = outputs, diagnostics = diagnostics) }
+    }
+
+    private suspend fun reloadSessions(manual: Boolean) {
+        if (repository.status.value !is ShizukuStatus.Connected) return
+        if (!refreshMutex.tryLock()) {
+            if (manual) _uiState.update { it.copy(isRefreshing = false) }
+            return
+        }
+
+        if (manual) _uiState.update { it.copy(isRefreshing = true) }
+        try {
+            val sessions = repository.loadSessions()
+            val outputs = _uiState.value.outputs
+            val apps = withContext(Dispatchers.IO) {
+                enrichWithUiData(mapSessionsToApps(sessions, outputs))
+            }
+            _uiState.update {
+                it.copy(
+                    apps = apps,
+                    isInitialLoading = false,
+                    isRefreshing = false,
+                    hasLoadedSessions = true,
+                    errorMessage = null,
+                )
+            }
+        } catch (t: Throwable) {
+            _uiState.update {
+                it.copy(
+                    isInitialLoading = false,
+                    isRefreshing = false,
+                    errorMessage = t.userMessage(),
+                )
+            }
+        } finally {
+            refreshMutex.unlock()
+        }
+    }
+
+    private fun enrichWithUiData(apps: List<AppAudioUi>): List<AppAudioUi> = apps.map { app ->
+        val metadata = resolveMetadata(app.packageName)
+        app.copy(
+            label = if (app.packageName.startsWith("uid:")) app.label else metadata.label,
+            icon = metadata.icon,
+            volume = volumes[app.uid] ?: 1f,
+        )
+    }
+    private fun resolveMetadata(packageName: String): AppMetadata {
+        metadataCache[packageName]?.let { return it }
+        if (packageName.startsWith("uid:")) return AppMetadata(packageName, null)
+
+        val metadata = try {
+            val info = packageManager.getApplicationInfo(packageName, 0)
+            val label = packageManager.getApplicationLabel(info)
+                .toString()
+                .ifBlank { packageName }
+            val icon = runCatching {
+                packageManager
+                    .getApplicationIcon(packageName)
+                    .toBitmap(ICON_PX, ICON_PX)
+                    .asImageBitmap()
+            }.getOrNull()
+            AppMetadata(label, icon)
+        } catch (_: PackageManager.NameNotFoundException) {
+            AppMetadata(packageName, null)
+        } catch (_: Throwable) {
+            AppMetadata(packageName, null)
+        }
+        metadataCache[packageName] = metadata
+        return metadata
+    }
+
+    private data class AppMetadata(val label: String, val icon: ImageBitmap?)
+
+    override fun onCleared() {
+        pendingVolumeJobs.values.forEach { it.cancel() }
+        pendingVolumeJobs.clear()
+        pollingJob?.cancel()
+        super.onCleared()
+    }
+
+    class Factory(private val container: AppContainer) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            if (modelClass.isAssignableFrom(MainViewModel::class.java)) {
+                return MainViewModel(
+                    repository = container.repository,
+                    volumePreferences = container.volumePreferences,
+                    packageManager = container.packageManager,
+                ) as T
+            }
+            throw IllegalArgumentException("Unknown ViewModel: ${modelClass.name}")
+        }
+    }
+
+    companion object {
+        private const val POLL_INTERVAL_MS = 1_500L
+        private const val ICON_PX = 96
+    }
+}
+
+private fun Throwable.userMessage(): String {
+    val detail = message?.takeIf { it.isNotBlank() } ?: javaClass.simpleName
+    return detail
+}

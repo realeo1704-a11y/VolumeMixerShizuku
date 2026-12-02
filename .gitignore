@@ -1,0 +1,21 @@
+# Gradle / build outputs
+.gradle/
+build/
+captures/
+.kotlin/
+.externalNativeBuild/
+.cxx/
+local.properties
+
+# IDE
+.idea/
+*.iml
+
+# Signing material
+*.jks
+*.keystore
+
+# Packaging
+*.apk
+*.aab
+*.hprof

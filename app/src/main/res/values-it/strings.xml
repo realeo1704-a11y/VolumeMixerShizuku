@@ -1,0 +1,90 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Volume Mixer</string>
+        <string name="hero_title">Volume Mixer</string>
+    <string name="hero_subtitle">Volume indipendente per ogni app. Senza root.</string>
+
+    <string name="status_checking">Controllo</string>
+    <string name="status_not_installed">Non installato</string>
+    <string name="status_not_running">Offline</string>
+    <string name="status_permission_required">Autorizza</string>
+    <string name="status_connecting">Connessione</string>
+        <string name="status_error">Errore</string>
+    <string name="status_uid_shell">Shell · UID %1$d</string>
+    <string name="status_uid_root">Root · UID %1$d</string>
+
+    <string name="action_info">Info</string>
+    <string name="action_refresh">Aggiorna</string>
+    <string name="action_retry">Riprova</string>
+    <string name="action_close">Chiudi</string>
+    <string name="action_download_shizuku">Scarica Shizuku</string>
+    <string name="action_open_shizuku">Apri Shizuku</string>
+    <string name="action_i_started_it">Ho avviato Shizuku</string>
+    <string name="action_grant_access">Concedi accesso</string>
+        <string name="action_open_guide">Guida all’avvio</string>
+
+    <string name="checking_title">Ricerca di Shizuku…</string>
+    <string name="checking_body">Controllo del servizio privilegiato e dell’autorizzazione.</string>
+
+    <string name="not_installed_title">Shizuku è necessario</string>
+    <string name="not_installed_body">Volume Mixer usa Shizuku per eseguire un piccolo servizio audio come utente shell (UID 2000). Installa Shizuku e avvialo via ADB, debug wireless o root.</string>
+
+    <string name="not_running_title">Shizuku non è in esecuzione</string>
+    <string name="not_running_body">Avvia Shizuku e torna qui. Quando sarà attivo, Volume Mixer potrà richiedere l’accesso e collegare il servizio audio.</string>
+
+    <string name="permission_title">Autorizza Volume Mixer</string>
+    <string name="permission_body">Shizuku chiederà se questa app può usare la sua API con privilegi shell. Puoi revocare il permesso in qualsiasi momento da Shizuku.</string>
+    <string name="permission_denied">Accesso non concesso. Tocca “Concedi accesso” per riprovare.</string>
+
+    <string name="connecting_title">Avvio del servizio audio</string>
+    <string name="connecting_body">Shizuku sta creando il processo UserService con i privilegi shell.</string>
+
+    <string name="error_title">Qualcosa è andato storto</string>
+    <string name="error_service">Il servizio audio Shizuku non è disponibile.</string>
+
+    <string name="section_title">Audio attivo</string>
+        <string name="playing">In riproduzione</string>
+    <string name="paused">In pausa</string>
+        <string name="volume_percent">%1$d%%</string>
+    <string name="mute">Disattiva audio</string>
+    <string name="unmute">Ripristina volume</string>
+    <string name="output_unknown">Uscita non disponibile</string>
+    
+    <string name="empty_title">Silenzio, per ora</string>
+    <string name="empty_body">Avvia un video o una traccia in un’altra app. Le sessioni audio attive appariranno qui automaticamente.</string>
+
+    <string name="footer_title">Basato su Shizuku</string>
+    <string name="footer_body">Il volume per-app viene applicato tramite il player proxy privilegiato. La lista si aggiorna automaticamente mentre questa schermata è visibile.</string>
+    <string name="footer_limitations">Limiti del routing</string>
+
+    <string name="routing_title">Routing audio per app</string>
+    <string name="routing_body">AOSP non espone un’API stabile per spostare la riproduzione di una singola app su un’uscita diversa. La policy audio di Android instrada per strategia/prodotto e attributi, non per UID, e gli hook nascosti per-client non sono disponibili allo UID shell 2000 sulle build stock.</string>
+        <string name="routing_outputs">Uscite rilevate</string>
+    <string name="routing_no_outputs">Nessun dispositivo di uscita segnalato.</string>
+    <string name="routing_note">L’uscita corrente è mostrata per ogni app. Un vero routing per-app richiederebbe una AudioPolicy personalizzata o un’estensione del produttore.</string>
+
+    <string name="about_title">Informazioni su Volume Mixer</string>
+    <string name="about_version">Versione %1$s</string>
+    <string name="about_architecture_title">Come funziona</string>
+    <string name="about_architecture_body">Un piccolo UserService AIDL gira nel processo shell di Shizuku. Legge gli oggetti AudioPlaybackConfiguration e applica un moltiplicatore di volume a ogni player attivo tramite IPlayer/PlayerProxy nascosti.</string>
+    <string name="about_diagnostics">Diagnostica del servizio</string>
+    <string name="about_security_title">Nota di sicurezza</string>
+    <string name="about_security_body">Il binder privilegiato accetta chiamate solo dallo UID di questa app. Non espone comandi shell o operazioni parcelable arbitrarie.</string>
+    <string name="about_copy_diagnostics">Copia diagnostica</string>
+    <string name="about_copied">Copiato</string>
+    <string name="about_source">Codice sorgente</string>
+
+        <string name="error_bind">Impossibile collegare il servizio Shizuku.</string>
+            <string name="dismiss">Chiudi</string>
+
+                <string name="loading_sessions">Caricamento delle sessioni attive…</string>
+    <string name="error_banner_title">Sincronizzazione non riuscita</string>
+    <string name="volume_unavailable">Volume non controllabile</string>
+    <string name="volume_slider_description">Volume di %1$s</string>
+      <string name="app_version_short">v%1$s</string>
+    <plurals name="session_count">
+        <item quantity="one">%1$d sessione</item>
+        <item quantity="many">%1$d sessioni</item>
+  <item quantity="other">%1$d sessioni</item>
+    </plurals>
+</resources>
